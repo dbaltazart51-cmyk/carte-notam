@@ -108,6 +108,12 @@ footer a { color:var(--accent); }
       <label class="case"><input type="checkbox" id="zonesSeules" checked> Zones seulement</label>
       <div><label for="solmin">Rien sous (ft sol)</label><input type="number" id="solmin" min="0" max="5000" value="330"></div>
     </div>
+    <div id="bloc-fixes" hidden style="margin:6px 0">
+      <label class="case"><input type="checkbox" data-fixe="rdp" checked> Zones permanentes R, D, P</label>
+      <label class="case"><input type="checkbox" data-fixe="ctl" checked> CTR, TMA, RMZ, TMZ</label>
+      <small id="note-fixes" style="display:block;color:var(--soft)"></small>
+      <a id="lien-oaci" href="https://cartes.gouv.fr/explorer-les-cartes/" target="_blank" rel="noopener" style="display:inline-block;margin:6px 0;color:var(--accent)">Ouvrir ici la carte OACI 1:500 000 officielle (IGN)</a>
+    </div>
     <div class="route">
       <button type="button" id="tracer">Tracer ma route</button>
       <button type="button" id="effacer" hidden>Effacer</button>
@@ -360,7 +366,7 @@ function preparer(n) {
 /* ---------- SUP AIP ---------- */
 const OUVRE = 8 * 60, FERME = 19 * 60; // la journée, en heure locale
 const SIA_PDF = 'https://www.sia.aviation-civile.gouv.fr/documents/download/f/d/';
-let publiees = [];
+let publiees = [], editionZones = '';
 let pdfjs = null;
 async function lecteurPdf() {
   if (pdfjs) return pdfjs;
@@ -544,6 +550,27 @@ if (LOCAL) L.control.layers(fonds).addTo(carte);
 L.control.scale({ imperial: false }).addTo(carte);
 const calque = L.layerGroup().addTo(carte), calqueRoute = L.layerGroup().addTo(carte), calqueSel = L.layerGroup().addTo(carte);
 
+/* ---------- Zones permanentes, pour le téléphone qui n'a pas la carte OACI ---------- */
+let fixes = { edition: '', zones: [] };
+carte.createPane('fixes').style.zIndex = 350; // sous les zones actives
+const calqueFixes = L.layerGroup().addTo(carte), renduFixes = L.canvas({ pane: 'fixes' });
+const FIXES = { R: 'rdp', D: 'rdp', P: 'rdp', CTR: 'ctl', TMA: 'ctl', RMZ: 'ctl', TMZ: 'ctl' };
+// Une zone croise-t-elle la tranche demandée ? Sans altitude lisible, on la garde.
+function dansTranche(z) {
+  const b = lireNiveau(z.b), h = lireNiveau(z.h), fl = $('flmax').value === '' ? 999 : +$('flmax').value;
+  return !(b && b.ft > 0 && b.ft >= fl * 100) && !(h && h.ft <= (+$('solmin').value || 0));
+}
+const fixesVues = () => { const f = new Set([...document.querySelectorAll('[data-fixe]:checked')].map(e => e.dataset.fixe)); return fixes.zones.filter(z => f.has(FIXES[z.t]) && dansTranche(z)); };
+function dessinerFixes() {
+  calqueFixes.clearLayers();
+  const loin = carte.getZoom() < 7.5;
+  for (const z of fixesVues()) {
+    if (loin && z.t === 'TMA') continue; // illisible de loin
+    const rouge = FIXES[z.t] === 'rdp';
+    L.polygon(z.p, { pane: 'fixes', renderer: renduFixes, interactive: false, color: rouge ? '#9c2f36' : '#2d4f9e', weight: loin ? 1 : z.t === 'P' ? 2.5 : z.t === 'CTR' ? 2 : 1, opacity: loin ? 0.35 : 0.75, dashArray: /MZ/.test(z.t) ? '4 4' : null, fill: z.t === 'P', fillOpacity: 0.12 }).addTo(calqueFixes);
+  }
+  $('note-fixes').textContent = `Contours publiés par le SIA${fixes.edition ? ', édition du ' + fixes.edition.split('-').reverse().join('/') : ''}. Ils ne disent pas si la zone est active. Touchez la carte pour les noms et altitudes. TMA visibles en zoomant ; CTA et SIV non dessinés.`;
+}
 const PX = 0.0254 / 96;
 const denominateur = () => 156543.03392 * Math.cos(rad(carte.getCenter().lat)) / 2 ** carte.getZoom() / PX;
 const Echelle = L.Control.extend({
@@ -687,6 +714,7 @@ function afficher() {
   const vus = filtrer();
   const deja = new Set();
   calque.clearLayers(); calqueSel.clearLayers();
+  if (fixes.zones.length) dessinerFixes();
   [...vus].filter(n => n.env).sort((a, b) => b.cat - a.cat || b.env.r - a.env.r).forEach(n => n.formes.forEach(f => {
     // Plusieurs NOTAM partagent souvent le meme cercle : un seul trace suffit
     const cle = n.cat + JSON.stringify(f);
@@ -698,6 +726,8 @@ function afficher() {
   if (endroit) {
     const ici = vus.filter(n => touche(n, endroit.p, endroit.tol));
     h = `<h2><span>${ici.length} NOTAM à cet endroit</span><button type="button" id="tous">Voir tous</button></h2>` + (ici.map(fiche).join('') || '<p class="vide">Aucun NOTAM tracé ici avec ces filtres.</p>');
+    const f = fixesVues().filter(z => dansPoly(endroit.p, z.p)).sort((a, b) => (lireNiveau(a.b)?.ft || 0) - (lireNiveau(b.b)?.ft || 0));
+    if (fixes.zones.length) h += `<h2>${f.length} zone${f.length > 1 ? 's' : ''} permanente${f.length > 1 ? 's' : ''} ici</h2>` + f.map(z => `<p class="fin"><strong>${esc(z.n)}</strong> : ${esc(z.b)} à ${esc(z.h)}</p>`).join('');
   } else if (charge) {
     const loc = vus.filter(n => !n.general), gen = vus.filter(n => n.general);
     const z = zone(), masques = notams.filter(presRoute).length - vus.length;
@@ -878,7 +908,8 @@ $('form').onsubmit = async e => {
     if (!publiees.length) {
       $('etat').innerHTML = '<p>Lecture des zones publiées…</p>';
       const r = await fetch('api/zones-publiees'); if (!r.ok) throw new Error('erreur ' + r.status);
-      publiees = lireOpenAir(await r.text());
+      const brutZones = await r.text();
+      publiees = lireOpenAir(brutZones); editionZones = (brutZones.slice(0, 3000).match(/\d{4}-\d{2}-\d{2}/) || [''])[0];
       if (publiees.length < 500) throw new Error('fichier incomplet');
     }
   } catch (err) { publiees = []; msg.push(['alerte', `Zones publiées non chargées (${err.message}) : certains NOTAM gardent un cercle approximatif.`]); }
@@ -915,6 +946,12 @@ $('rayon').addEventListener('input', majRoute);
 $('rayon').addEventListener('change', completer);
 ['vfr', 'flmax', 'solmin', 'zonesSeules', 'couloir'].forEach(i => $(i).addEventListener('input', afficher));
 $('cats').addEventListener('change', afficher);
+$('bloc-fixes').addEventListener('change', afficher);
+let zoomLoin = null;
+carte.on('zoomend', () => { const l = carte.getZoom() < 7.5; if (l !== zoomLoin) { zoomLoin = l; if (fixes.zones.length) dessinerFixes(); } });
+// Lien permanent du site officiel, au même endroit que la carte affichée
+const lienOaci = () => { const c = carte.getCenter(); $('lien-oaci').href = `https://cartes.gouv.fr/explorer-les-cartes/?c=${c.lng.toFixed(6)},${c.lat.toFixed(6)}&z=${Math.max(6, Math.min(11, Math.round(carte.getZoom())))}&l=GEOGRAPHICALGRIDSYSTEMS.MAPS.SCAN-OACI$GEOPORTAIL:OGC:WMTS(1;1;1;0)&permalink=yes`; };
+carte.on('moveend', lienOaci); lienOaci();
 
 /* ---------- Fichier du jour, pour le téléphone ---------- */
 let dernier = null, jourChoisi = false;
@@ -923,7 +960,11 @@ let dernier = null, jourChoisi = false;
 function exporter() {
   const z = zone(), ici = x => !x.env || z.dist(x.env.c) - x.env.r <= z.max;
   const court = f => JSON.parse(JSON.stringify(f, (k, v) => typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1e5) / 1e5 : v));
-  return JSON.stringify({ version: 1, ...dernier, total: notams.length, notams: notams.filter(ici).map(n => ({ ...n, formes: court(n.formes), env: court(n.env) })), dormants: dormants.filter(ici) });
+  // Dans le fichier source, les zones dangereuses portent la lettre Q
+  const perm = publiees.map(p => ({ ...p, type: p.type === 'Q' ? 'D' : p.type, nom: p.type === 'Q' ? p.nom.replace(/^Q\b/, 'D') : p.nom }))
+    .filter(p => FIXES[p.type] && ici({ env: enveloppe([{ type: 'poly', pts: p.pts }]) }))
+    .map(p => ({ t: p.type, n: p.nom, b: p.bas, h: p.haut, p: p.pts.map(x => x.map(v => Math.round(v * 1e4) / 1e4)) }));
+  return JSON.stringify({ version: 1, ...dernier, fixes: { edition: editionZones, zones: perm }, total: notams.length, notams: notams.filter(ici).map(n => ({ ...n, formes: court(n.formes), env: court(n.env) })), dormants: dormants.filter(ici) });
 }
 async function lireJour() {
   const E = $('entete-tel');
@@ -932,6 +973,8 @@ async function lireJour() {
     if (!r.ok) throw new Error('fichier du jour absent');
     const d = await r.json();
     if (dernier && dernier.genere === d.genere) { verifierJour(); return; }
+    fixes = d.fixes || fixes; $('bloc-fixes').hidden = false;
+    if (!fixes.zones.length) $('note-fixes').textContent = 'Zones permanentes non chargées : utilisez la carte officielle.';
     dernier = d; notams = d.notams; dormants = d.dormants; charge = true; endroit = null;
     $('etat').innerHTML = d.messages.map(([c, t]) => `<p class="${c}">${esc(t)}</p>`).join('') + (d.complet ? '' : '<p class="erreur">Mise à jour incomplète : consultez SOFIA.</p>');
     verifierJour(); majRoute();
