@@ -59,6 +59,7 @@ footer a { color:var(--accent); }
 .echelle { background:#fff; padding:6px 8px; border-radius:4px; border:1px solid #8b97a8; font:13px "Segoe UI",sans-serif; display:flex; gap:8px; align-items:center; font-variant-numeric:tabular-nums; }
 .echelle button { padding:3px 8px; }
 .corps a { color:var(--accent); }
+a.num { color:var(--accent); text-decoration:underline; text-underline-offset:3px; padding:6px 4px 6px 0; }
 .fin { padding:6px 16px; margin:0; font-size:13px; border-bottom:1px solid var(--line); }
 #entete-tel { font-size:13px; } #entete-tel p { margin:0 0 4px; }
 [hidden] { display:none !important; }
@@ -438,7 +439,7 @@ function entreeSup(s, z, k, jour) {
 function relier(l, sups) {
   const lus = sups.filter(s => s.lu);
   for (const n of l) {
-    const t = n.brut.itemE.toUpperCase(), m = t.match(/SUP\s*(?:AIP)?\s*(\d{3})\/(\d{2})/), s = m && lus.find(x => x.num === `${m[1]}/${m[2]}`);
+    const t = n.brut.itemE.toUpperCase(), m = t.match(/SUP\s*(?:AIP)?\s*(?:AIRAC)?\s*(\d{3})\/(\d{2})/), s = m && lus.find(x => x.num === `${m[1]}/${m[2]}`);
     if (/TRIGGER/.test(t)) {
       const f = s ? s.zones.flatMap(z => z.formes) : [];
       if (f.length) { n.formes = []; n.env = enveloppe(f); n.source = 'annonce'; n.annonce = s.num; n.general = false; }
@@ -693,20 +694,25 @@ const TRACE = {
   annonce: 'aucun : simple annonce du SUP AIP',
   q: "approximatif : cercle d'influence de la ligne Q, pas la zone réelle"
 };
+// Numéro de SUP AIP -> identifiant du document officiel sur le site du SIA
+let supIds = {};
+const lienSup = (num, texte, classe) => supIds[num] ? `<a${classe ? ` class="${classe}"` : ''} href="${SIA_PDF}${esc(supIds[num])}/" target="_blank" rel="noopener" title="Ouvrir le SUP AIP ${esc(num)} sur le site du SIA">${texte}</a>` : classe ? `<span class="${classe}">${texte}</span>` : texte;
+// Rend cliquables les SUP AIP cités dans un texte déjà échappé
+const lierSups = t => t.replace(/\bSUP(?:\s*AIP)?(?:\s*AIRAC)?\s*(?:N°|NR\.?|NO\.?)?\s*(\d{3})\/(?:20)?(\d{2})(?!\d)/gi, (m, a, b) => lienSup(`${a}/${b}`, m));
 function fiche(n) {
   const b = n.brut, q = b.qLine;
   if (n.sup) {
     const s = n.sup, d = x => x ? x.slice(0, 10).split('-').reverse().join('/') : '?';
-    return `<details data-id="${esc(n.id)}" style="--c:${CATS[n.cat][1]}"><summary><span class="num">${esc(n.num)}</span> <span class="lieu">${esc(b.itemA)}</span><span class="apercu">${esc(ETATS[s.etat])}${s.heures ? ' : ' + esc(s.heures) : ''}</span></summary>
+    return `<details data-id="${esc(n.id)}" style="--c:${CATS[n.cat][1]}"><summary>${lienSup(n.num.replace('SUP ', ''), esc(n.num), 'num')} <span class="lieu">${esc(b.itemA)}</span><span class="apercu">${esc(ETATS[s.etat])}${s.heures ? ' : ' + esc(s.heures) : ''}</span></summary>
     <div class="corps"><dl><dt>Impact</dt><dd><strong>${CATS[n.cat][0]}</strong> : ${esc(n.raison)}</dd><dt>État</dt><dd><strong>${esc(ETATS[s.etat])}</strong>${s.heures ? ' : ' + esc(s.heures) : ''}</dd><dt>Vertical</dt><dd>${esc(b.itemF || '?')} à ${esc(b.itemG || '?')}</dd><dt>Validité</dt><dd>du ${d(b.startValidity)} au ${d(b.endValidity)}</dd>
     <dt>Tracé</dt><dd>${TRACE.sup}${s.flou ? ', dont une partie suit une limite non décrite par des points (tracé simplifié)' : ''}${s.exclusion ? '. Le SUP exclut une portion qui n\'est pas découpée ici' : ''}</dd></dl>
     <p style="margin:6px 0">${esc(b.itemE)}</p><a href="${SIA_PDF}${esc(s.id)}/" target="_blank" rel="noopener">Ouvrir le SUP AIP officiel (PDF)</a><details style="--c:transparent"><summary>Horaires publiés (UTC)</summary><pre>${esc(s.horaires || 'non lus')}</pre></details></div></details>`;
   }
   const vert = b.itemF || b.itemG ? `${esc(b.itemF || '?')} à ${esc(b.itemG || '?')}` : `FL${fl3(q.lower)} à FL${fl3(q.upper)} (ligne Q)`;
   return `<details data-id="${esc(n.id)}" style="--c:${CATS[n.cat][1]}"><summary><span class="num">${esc(n.num)}</span> <span class="lieu">${esc(b.itemA)}</span><span class="apercu">${n.rtba ? 'RTBA actif' + (n.rtba.heures ? ' de ' + esc(n.rtba.heures) + ' (heure locale)' : ', heures à lire dans le texte') : esc(n.texte)}</span></summary>
-  <div class="corps"><dl><dt>Impact</dt><dd><strong>${CATS[n.cat][0]}</strong> : ${esc(n.raison)}</dd><dt>Du</dt><dd>${esc(dateFR(b.startValidity))}</dd><dt>Au</dt><dd>${esc(dateFR(b.endValidity))}${b.estimation ? ' (estimé)' : ''}</dd>
+  <div class="corps"><dl><dt>Impact</dt><dd><strong>${CATS[n.cat][0]}</strong> : ${lierSups(esc(n.raison))}</dd><dt>Du</dt><dd>${esc(dateFR(b.startValidity))}</dd><dt>Au</dt><dd>${esc(dateFR(b.endValidity))}${b.estimation ? ' (estimé)' : ''}</dd>
   ${b.itemD ? `<dt>Horaires</dt><dd><strong>${esc(b.itemD)}</strong></dd>` : ''}<dt>Vertical</dt><dd>${vert}</dd><dt>Tracé</dt><dd>${n.general ? 'aucun : concerne une région entière' : TRACE[n.source]}</dd></dl>
-  <pre>${esc(n.rtba ? b.itemE : n.texte)}</pre>${!n.rtba && n.texte !== b.itemE ? `<details style="--c:transparent"><summary>Texte anglais</summary><pre>${esc(b.itemE)}</pre></details>` : ''}
+  <pre>${lierSups(esc(n.rtba ? b.itemE : n.texte))}</pre>${!n.rtba && n.texte !== b.itemE ? `<details style="--c:transparent"><summary>Texte anglais</summary><pre>${lierSups(esc(b.itemE))}</pre></details>` : ''}
   <pre>Q) ${esc(q.fir)}/Q${esc(q.code23)}${esc(q.code45)}/${esc(q.traffic)}/${esc(q.purpose)}/${esc(q.scope)}/${fl3(q.lower)}/${fl3(q.upper)}/${esc(b.coordinates)}${fl3(b.radius)}</pre></div></details>`;
 }
 function afficher() {
@@ -918,6 +924,7 @@ $('form').onsubmit = async e => {
     sups = r.sups;
     if (r.rates.length) { supOk = false; msg.push(['erreur', `SUP AIP non lus : ${r.rates.join(', ')}. Consultez-les sur le site du SIA.`]); }
   } catch (err) { supOk = false; msg.push(['erreur', `SUP AIP non chargés : ${err.message}. Consultez-les sur le site du SIA.`]); }
+  supIds = Object.fromEntries(sups.map(s => [s.num, s.id]));
   relier(notams, sups);
   msg.push(...ajouterRtba(quand, zonesOk));
   notams.push(...trierSups(sups, quand.jour));
@@ -964,7 +971,7 @@ function exporter() {
   const perm = publiees.map(p => ({ ...p, type: p.type === 'Q' ? 'D' : p.type, nom: p.type === 'Q' ? p.nom.replace(/^Q\b/, 'D') : p.nom }))
     .filter(p => FIXES[p.type] && ici({ env: enveloppe([{ type: 'poly', pts: p.pts }]) }))
     .map(p => ({ t: p.type, n: p.nom, b: p.bas, h: p.haut, p: p.pts.map(x => x.map(v => Math.round(v * 1e4) / 1e4)) }));
-  return JSON.stringify({ version: 1, ...dernier, fixes: { edition: editionZones, zones: perm }, total: notams.length, notams: notams.filter(ici).map(n => ({ ...n, formes: court(n.formes), env: court(n.env) })), dormants: dormants.filter(ici) });
+  return JSON.stringify({ version: 1, ...dernier, supIds, fixes: { edition: editionZones, zones: perm }, total: notams.length, notams: notams.filter(ici).map(n => ({ ...n, formes: court(n.formes), env: court(n.env) })), dormants: dormants.filter(ici) });
 }
 async function lireJour() {
   const E = $('entete-tel');
@@ -973,7 +980,7 @@ async function lireJour() {
     if (!r.ok) throw new Error('fichier du jour absent');
     const d = await r.json();
     if (dernier && dernier.genere === d.genere) { verifierJour(); return; }
-    fixes = d.fixes || fixes; $('bloc-fixes').hidden = false;
+    fixes = d.fixes || fixes; supIds = d.supIds || {}; $('bloc-fixes').hidden = false;
     if (!fixes.zones.length) $('note-fixes').textContent = 'Zones permanentes non chargées : utilisez la carte officielle.';
     dernier = d; notams = d.notams; dormants = d.dormants; charge = true; endroit = null;
     $('etat').innerHTML = d.messages.map(([c, t]) => `<p class="${c}">${esc(t)}</p>`).join('') + (d.complet ? '' : '<p class="erreur">Mise à jour incomplète : consultez SOFIA.</p>');
