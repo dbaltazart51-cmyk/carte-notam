@@ -1,0 +1,47 @@
+name: Mise a jour du matin
+# Heures en UTC : 05h40 et 06h00 (ete), 06h40 et 07h00 (hiver) donnent 07h40 et 08h00 a Paris.
+# Selon la saison, deux passages tombent une heure plus tot ou plus tard, sans consequence.
+on:
+  schedule:
+    - cron: '40 5,6 * * *'
+    - cron: '0 6,7 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: mise-a-jour
+jobs:
+  publier:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Charger les NOTAM et les SUP AIP du jour
+        shell: powershell
+        run: ./collecte.ps1
+      - name: Garder le fichier du jour
+        shell: powershell
+        run: |
+          git config user.name "carte-notam"
+          git config user.email "actions@users.noreply.github.com"
+          git add -f donnees/jour.json
+          git commit -m "Donnees du jour"
+          git push
+          exit 0
+      - name: Preparer le site
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force _site/donnees | Out-Null
+          Copy-Item index.html, sup.js, sw.js, manifest.webmanifest, icone-192.png, icone-512.png _site
+          Copy-Item donnees/jour.json _site/donnees
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: pages
+        uses: actions/deploy-pages@v4
