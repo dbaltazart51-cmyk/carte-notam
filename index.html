@@ -1005,7 +1005,7 @@ if (!LOCAL) {
   lireJour();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) lireJour(); });
   setInterval(lireJour, 10 * 60000);
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.warn(e));
+  if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js').catch(e => console.warn(e));
 } else if (COLLECTE) {
   // Lancé par collecte.ps1 : chargement automatique, puis dépôt du fichier du jour
   $('form').requestSubmit();
@@ -1015,7 +1015,7 @@ if (!LOCAL) {
     await fetch('api/jour', { method: 'POST', body: charge ? exporter() : JSON.stringify({ echec: $('etat').textContent }) });
     document.title = 'FINI';
   }, 500);
-}
+} else if (new URLSearchParams(location.search).has('auto')) $('form').requestSubmit(); // ouvert depuis l'icône du bureau
 </script>
 </body>
 </html>

@@ -103,13 +103,13 @@ $listener.Prefixes.Add("http://localhost:$Port/")
 try { $listener.Start() }
 catch {
     Write-Host "Impossible de demarrer sur le port $Port. L'application est peut-etre deja ouverte."
-    if (-not $SansNavigateur) { Start-Process "http://localhost:$Port/"; Start-Sleep 5 }
+    if (-not $SansNavigateur) { Start-Process "http://localhost:$Port/?auto=1"; Start-Sleep 5 }
     exit 1
 }
 
 Write-Host "Carte NOTAM : http://localhost:$Port/"
 Write-Host "Laissez cette fenetre ouverte. Fermez-la pour arreter l'application."
-if (-not $SansNavigateur) { Start-Process "http://localhost:$Port/" }
+if (-not $SansNavigateur) { Start-Process "http://localhost:$Port/?auto=1" }
 
 while ($listener.IsListening) {
     $ctx = $listener.GetContext()
