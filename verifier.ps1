@@ -27,8 +27,8 @@ function Get-Defauts {
     if ($g -lt $c) { $l += "donnees trop anciennes : $($local.ToString('dd/MM/yyyy HH:mm', $inv))" }
     if ($jour -ne $attendu.ToString('yyyy-MM-dd', $inv)) { $l += "mauvais jour : $jour" }
     if ($j.complet -ne $true) { $l += 'chargement incomplet' }
-    if (@($j.notams).Count -lt 50) { $l += "seulement $(@($j.notams).Count) elements" }
-    if (@($j.fixes.zones).Count -lt 300) { $l += "seulement $(@($j.fixes.zones).Count) zones permanentes" }
+    if (@($j.notams).Count -lt 400) { $l += "seulement $(@($j.notams).Count) elements" }
+    if (@($j.fixes.zones).Count -lt 1000) { $l += "seulement $(@($j.fixes.zones).Count) zones permanentes" }
     foreach ($m in $j.messages) { if ($m[0] -eq 'erreur' -and $m[1] -match 'lus sur|RTBA|non charg') { $l += $m[1] } }
     Write-Host "En ligne : jour $jour, charge a $($local.ToString('HH:mm', $inv)) (Paris), $(@($j.notams).Count) elements, $(@($j.fixes.zones).Count) zones permanentes."
     return $l

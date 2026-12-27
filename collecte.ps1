@@ -32,7 +32,7 @@ for ($n = 1; $n -le $Essais; $n++) {
     }
     if (-not (Test-Path $sortie) -or (Get-Item $sortie).LastWriteTime -le $debut) { Write-Host "Essai $n : pas de reponse."; continue }
     $j = [IO.File]::ReadAllText($sortie, [Text.Encoding]::UTF8) | ConvertFrom-Json
-    if ($j.echec -or @($j.notams).Count -lt 50) { Write-Host "Essai $n : echec. $($j.echec)"; Restore-Jour; continue }
+    if ($j.echec -or @($j.notams).Count -lt 50) { Write-Host "Essai $n : echec. $($j.echec)"; Restore-Jour; if ($n -lt $Essais) { Start-Sleep 120 }; continue } # laisse souffler SOFIA
     if (-not $j.complet -and $n -lt $Essais) { Write-Host "Essai $n : incomplet, nouvel essai."; continue }
     Write-Host "Fichier du jour pret : $($j.jour), $(@($j.notams).Count) elements, complet : $($j.complet)."
     exit 0

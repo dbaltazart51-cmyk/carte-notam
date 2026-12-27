@@ -873,7 +873,7 @@ $('form').onsubmit = async e => {
   // Les anciens NOTAM sont retirés tout de suite : jamais de données périmées à l'écran
   notams = []; dormants = []; charge = false; endroit = null; saisis = bons; centres = []; interroges = new Set(bons); majRoute();
   $('charger').disabled = true; $('charger').textContent = 'Chargement…';
-  $('etat').innerHTML = '<p>Interrogation de SOFIA-Briefing, cela peut prendre une trentaine de secondes.</p>';
+  $('etat').innerHTML = '<p>Interrogation de SOFIA-Briefing : une trentaine de secondes pour un secteur, 2 à 3 minutes pour toute la France.</p>';
   const tous = new Map();
   let zonesOk = false, cause = '';
   let snow = false;
@@ -889,10 +889,14 @@ $('form').onsubmit = async e => {
   try { auto = (await aerosProches()).filter(c => !bons.includes(c)); }
   catch (err) { msg.push(['erreur', `Liste des aérodromes indisponible (${err.message}) : les terrains voisins ne sont pas ajoutés. Saisissez leurs codes.`]); }
   auto.forEach(c => interroges.add(c));
-  const demandes = [...bons, ...auto], inconnus = [], echecs = [];
+  // Codes que SOFIA ne connaît pas (essai du 27/12/2026) : un seul fait rejeter tout son groupe. Ils restent signalés.
+  const absents = auto.filter(c => ['LFPC', 'LFQS', 'LFSY', 'LFXI', 'LFXQ', 'LFYD'].includes(c));
+  auto = auto.filter(c => !absents.includes(c));
+  const demandes = [...bons, ...auto], inconnus = [...absents], echecs = [];
   // SOFIA rejette toute la demande si un seul code est inconnu : on coupe alors le groupe en deux
   const chercher = async l => {
     if (/injoignable/.test(cause)) { echecs.push(...l); return; } // SOFIA en panne : inutile d'insister pour chaque groupe
+    await new Promise(r => setTimeout(r, demandes.length > 150 ? 5000 : 500)); // SOFIA coupe la connexion quand les demandes s'enchaînent trop vite
     try { ajouter(await demander(`api/aerodromes?${p}&codes=${l.join(',')}`), 'Aérodromes'); }
     catch (err) {
       if (!/aucun aérodrome/i.test(err.message)) { echecs.push(...l); cause = err.message; return; }
@@ -1009,9 +1013,10 @@ setInterval(() => { if (!heureChoisie && !charge && !occupe) heureAuto(); }, 200
 heureAuto(); journeeAuto(); majFormulaire();
 $('journee').addEventListener('input', () => { jourChoisi = true; });
 $('periode').addEventListener('change', majFormulaire);
-$('mode').addEventListener('change', () => { majFormulaire(); majRoute(); completer(); });
+$('mode').addEventListener('change', () => { try { localStorage.setItem('mode', $('mode').value); } catch {} majFormulaire(); majRoute(); completer(); });
 const COLLECTE = LOCAL && new URLSearchParams(location.search).has('collecte');
-if (!COLLECTE) try { $('aeros').value = localStorage.getItem('aeros') || ''; } catch {}
+if (!COLLECTE) try { $('aeros').value = localStorage.getItem('aeros') || ''; if (LOCAL && localStorage.getItem('mode')) $('mode').value = localStorage.getItem('mode'); } catch {}
+if (COLLECTE) $('mode').value = 'france';
 if (!LOCAL) {
   $('bloc-vue').hidden = false;
   try { if (localStorage.getItem('vue') === 'secteur') $('vue').value = 'secteur'; } catch {}
