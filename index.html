@@ -74,7 +74,7 @@ a.num { color:var(--accent); text-decoration:underline; text-underline-offset:3p
     <div id="entete-tel" hidden></div>
     <form id="form">
       <div class="rang" style="grid-template-columns:1fr">
-        <div><label for="mode">Zone</label><select id="mode"><option value="secteur">Mon secteur, étendu de 30 NM</option><option value="autour">Autour d'un aérodrome</option><option value="france">Toute la France</option></select></div>
+        <div><label for="mode">Zone</label><select id="mode"><option value="france" selected>France métropolitaine</option><option value="secteur">Mon secteur, étendu de 30 NM</option><option value="autour">Autour d'un aérodrome</option></select></div>
       </div>
       <p id="aide-secteur" style="margin:-4px 0 8px;font-size:12px;color:var(--soft)">Nantes, Tours, Bourges, Clermont-Ferrand, Carcassonne, Toulouse, Biarritz, Mont-de-Marsan : tout l'intérieur est couvert.</p>
       <div class="rang" style="grid-template-columns:1.3fr 1fr">
@@ -101,6 +101,7 @@ a.num { color:var(--accent); text-decoration:underline; text-underline-offset:3p
   <div id="filtres">
     <label style="margin-bottom:4px">Impact pour un vol à vue à 500 ft sol</label>
     <div id="cats"></div>
+    <div id="bloc-vue" hidden style="margin:6px 0"><label for="vue">Afficher</label><select id="vue"><option value="france">France métropolitaine</option><option value="secteur">Mon secteur (sud-ouest)</option></select></div>
     <div class="deux">
       <label class="case"><input type="checkbox" id="vfr" checked> VFR seulement</label>
       <div><label for="flmax">Jusqu'au niveau (FL)</label><input type="number" id="flmax" min="1" max="999" value="250"></div>
@@ -110,8 +111,8 @@ a.num { color:var(--accent); text-decoration:underline; text-underline-offset:3p
       <div><label for="solmin">Rien sous (ft sol)</label><input type="number" id="solmin" min="0" max="5000" value="330"></div>
     </div>
     <div id="bloc-fixes" hidden style="margin:6px 0">
-      <label class="case"><input type="checkbox" data-fixe="rdp" checked> Zones permanentes R, D, P</label>
-      <label class="case"><input type="checkbox" data-fixe="ctl" checked> CTR, TMA, RMZ, TMZ</label>
+      <label class="case"><input type="checkbox" data-fixe="rdp"> Tracer les zones permanentes R, D, P</label>
+      <label class="case"><input type="checkbox" data-fixe="ctl"> Tracer les CTR, TMA, RMZ, TMZ</label>
       <small id="note-fixes" style="display:block;color:var(--soft)"></small>
       <a id="lien-oaci" href="https://cartes.gouv.fr/explorer-les-cartes/" target="_blank" rel="noopener" style="display:inline-block;margin:6px 0;color:var(--accent)">Ouvrir ici la carte OACI 1:500 000 officielle (IGN)</a>
     </div>
@@ -187,7 +188,12 @@ function dansPoly(p, poly) {
 /* ---------- Secteur de l'utilisateur ---------- */
 const SECTEUR = [[47.153, -1.61], [47.432, 0.727], [47.058, 2.37], [45.787, 3.169], [43.216, 2.306], [43.629, 1.364], [43.483, -1.559]]; // Nantes, Tours, Bourges, Clermont-Ferrand, Carcassonne, Toulouse, Biarritz (Mont-de-Marsan est à l'intérieur)
 const MARGE = 30; // NM
-const distSecteur = p => dansPoly(p, SECTEUR) ? 0 : Math.min(...SECTEUR.map((a, i) => distSegment(p, a, SECTEUR[(i + 1) % SECTEUR.length])));
+const distPoly = poly => p => dansPoly(p, poly) ? 0 : Math.min(...poly.map((a, i) => distSegment(p, a, poly[(i + 1) % poly.length])));
+const distSecteur = distPoly(SECTEUR);
+// France métropolitaine à grands traits, Corse et mer entre Corse et continent comprises. La marge de 30 NM s'ajoute.
+const FRANCE = [[51.09, 2.55], [50.35, 4.1], [50.15, 4.85], [49.55, 5.8], [49.0, 8.2], [47.55, 7.6], [46.4, 6.8], [45.9, 7.05], [44.9, 7.05], [44.1, 7.7], [43.75, 7.5], [43.05, 9.6], [41.3, 9.6], [41.3, 8.5], [42.9, 6.2], [43.2, 4.0], [42.45, 3.2], [42.35, 2.0], [42.7, 0.6], [43.35, -1.8], [45.5, -1.3], [47.2, -3.2], [47.9, -5.2], [48.6, -5.1], [48.9, -3.2], [48.7, -1.9], [49.75, -2.0], [49.6, 0.1], [50.2, 1.4], [50.9, 1.55]];
+const distFrance = distPoly(FRANCE), CADRE_FRANCE = [[41.2, -5.3], [51.2, 9.7]];
+const cadre = () => $('mode').value === 'secteur' ? BORD_SECTEUR : CADRE_FRANCE;
 // Limite extérieure du secteur étendu, cherchée dans chaque direction depuis son centre
 const BORD_SECTEUR = Array.from({ length: 180 }, (_, i) => {
   let a = 0, b = 400;
@@ -561,6 +567,7 @@ function dansTranche(z) {
   const b = lireNiveau(z.b), h = lireNiveau(z.h), fl = $('flmax').value === '' ? 999 : +$('flmax').value;
   return !(b && b.ft > 0 && b.ft >= fl * 100) && !(h && h.ft <= (+$('solmin').value || 0));
 }
+// Traits masqués par défaut à la demande de l'utilisateur ; toucher la carte donne toujours les noms
 const fixesVues = () => { const f = new Set([...document.querySelectorAll('[data-fixe]:checked')].map(e => e.dataset.fixe)); return fixes.zones.filter(z => f.has(FIXES[z.t]) && dansTranche(z)); };
 function dessinerFixes() {
   calqueFixes.clearLayers();
@@ -570,7 +577,7 @@ function dessinerFixes() {
     const rouge = FIXES[z.t] === 'rdp';
     L.polygon(z.p, { pane: 'fixes', renderer: renduFixes, interactive: false, color: rouge ? '#9c2f36' : '#2d4f9e', weight: loin ? 1 : z.t === 'P' ? 2.5 : z.t === 'CTR' ? 2 : 1, opacity: loin ? 0.35 : 0.75, dashArray: /MZ/.test(z.t) ? '4 4' : null, fill: z.t === 'P', fillOpacity: 0.12 }).addTo(calqueFixes);
   }
-  $('note-fixes').textContent = `Contours publiés par le SIA${fixes.edition ? ', édition du ' + fixes.edition.split('-').reverse().join('/') : ''}. Ils ne disent pas si la zone est active. Touchez la carte pour les noms et altitudes. TMA visibles en zoomant ; CTA et SIV non dessinés.`;
+  $('note-fixes').textContent = `Contours publiés par le SIA${fixes.edition ? ', édition du ' + fixes.edition.split('-').reverse().join('/') : ''}. Ils ne disent pas si la zone est active. Touchez la carte pour les noms et altitudes, même sans les tracer. TMA visibles en zoomant ; CTA et SIV non dessinés.`;
 }
 const PX = 0.0254 / 96;
 const denominateur = () => 156543.03392 * Math.cos(rad(carte.getCenter().lat)) / 2 ** carte.getZoom() / PX;
@@ -608,8 +615,8 @@ let centres = [];             // position des aérodromes saisis : [{ code, p }]
 // Zone suivie : la route si elle est tracée, sinon un rayon autour des aérodromes saisis
 function zone() {
   if (route.length > 1) return { dist: distRoute, max: largeur(), nom: 'de la route' };
-  if ($('mode').value === 'secteur') return { dist: distSecteur, max: MARGE, nom: 'du secteur Nantes, Tours, Bourges, Clermont-Ferrand, Carcassonne, Toulouse, Biarritz, Mont-de-Marsan, intérieur compris', secteur: true };
-  if ($('mode').value === 'france') return null;
+  if ($('mode').value === 'secteur') return { dist: distSecteur, max: MARGE, nom: 'du secteur Nantes, Tours, Bourges, Clermont-Ferrand, Carcassonne, Toulouse, Biarritz, Mont-de-Marsan, intérieur compris', secteur: true, ou: 'dans votre secteur' };
+  if ($('mode').value === 'france') return { dist: distFrance, max: MARGE, nom: 'de la France métropolitaine', secteur: true, ou: 'en France métropolitaine' };
   const max = +$('rayon').value;
   if (!(max > 0) || !centres.length || centres.length < saisis.length) return null;
   return { dist: p => Math.min(...centres.map(a => distNM(a.p, p))), max, nom: 'de ' + centres.map(a => a.code).join(', ') };
@@ -636,7 +643,7 @@ async function aerodromes() {
   return listeAeros = l;
 }
 async function aerosProches() {
-  if (route.length < 2 && $('mode').value !== 'secteur' && ($('mode').value === 'france' || !saisis.length || !(+$('rayon').value > 0))) return [];
+  if (route.length < 2 && $('mode').value === 'autour' && (!saisis.length || !(+$('rayon').value > 0))) return [];
   const l = await aerodromes();
   centres = saisis.map(c => l.find(a => a.code === c)).filter(Boolean);
   const z = zone();
@@ -732,13 +739,13 @@ function afficher() {
   if (endroit) {
     const ici = vus.filter(n => touche(n, endroit.p, endroit.tol));
     h = `<h2><span>${ici.length} NOTAM à cet endroit</span><button type="button" id="tous">Voir tous</button></h2>` + (ici.map(fiche).join('') || '<p class="vide">Aucun NOTAM tracé ici avec ces filtres.</p>');
-    const f = fixesVues().filter(z => dansPoly(endroit.p, z.p)).sort((a, b) => (lireNiveau(a.b)?.ft || 0) - (lireNiveau(b.b)?.ft || 0));
+    const f = fixes.zones.filter(z => FIXES[z.t] && dansTranche(z) && dansPoly(endroit.p, z.p)).sort((a, b) => (lireNiveau(a.b)?.ft || 0) - (lireNiveau(b.b)?.ft || 0));
     if (fixes.zones.length) h += `<h2>${f.length} zone${f.length > 1 ? 's' : ''} permanente${f.length > 1 ? 's' : ''} ici</h2>` + f.map(z => `<p class="fin"><strong>${esc(z.n)}</strong> : ${esc(z.b)} à ${esc(z.h)}</p>`).join('');
   } else if (charge) {
     const loc = vus.filter(n => !n.general), gen = vus.filter(n => n.general);
     const z = zone(), masques = notams.filter(presRoute).length - vus.length;
     const ns = loc.filter(n => n.sup).length, dor = dormants.filter(x => !x.env || !z || z.dist(x.env.c) - x.env.r <= z.max);
-    h = `<h2>${loc.length - ns} NOTAM et ${ns} zone${ns > 1 ? 's' : ''} de SUP AIP ${z ? z.secteur ? 'dans votre secteur' : `à moins de ${z.max} NM ${esc(z.nom)}` : 'sur toute la France'}</h2>${loc.map(fiche).join('')}<h2>${gen.length} NOTAM régionaux, non tracés</h2>${gen.map(fiche).join('')}${masques ? `<p class="fin">${masques} NOTAM masqués par vos filtres.</p>` : ''}`
+    h = `<h2>${loc.length - ns} NOTAM et ${ns} zone${ns > 1 ? 's' : ''} de SUP AIP ${z ? z.secteur ? z.ou : `à moins de ${z.max} NM ${esc(z.nom)}` : 'sur toute la France'}</h2>${loc.map(fiche).join('')}<h2>${gen.length} NOTAM régionaux, non tracés</h2>${gen.map(fiche).join('')}${masques ? `<p class="fin">${masques} NOTAM masqués par vos filtres.</p>` : ''}`
       + (dor.length ? `<h2>${dor.length} SUP AIP non affichés sur la carte</h2>` + dor.map(x => `<p class="fin"><a href="${SIA_PDF}${esc(x.id)}/" target="_blank" rel="noopener">SUP ${esc(x.num)}</a> ${esc(x.nom)} : ${esc(x.raison)}</p>`).join('') : '');
   }
   $('liste').innerHTML = h;
@@ -845,7 +852,7 @@ function majFormulaire() {
   const m = $('mode').value, h = $('periode').value === 'heure';
   $('aide-secteur').hidden = m !== 'secteur'; $('bloc-rayon').hidden = m !== 'autour';
   $('bloc-heure').hidden = !h; $('bloc-jour').hidden = h;
-  $('aide-aeros').textContent = m === 'secteur' ? 'Facultatif : aérodromes à ajouter hors du secteur. Ceux du secteur sont tous inclus.' : m === 'autour' ? "Affiche les NOTAM dans ce rayon et ajoute les terrains voisins. Si vous tracez une route, c'est elle qui compte." : 'Facultatif : aérodromes dont vous voulez les NOTAM propres (piste fermée, etc.).';
+  $('aide-aeros').textContent = m === 'france' ? 'Facultatif : tous les aérodromes de France métropolitaine sont déjà inclus.' : m === 'secteur' ? 'Facultatif : aérodromes à ajouter hors du secteur. Ceux du secteur sont tous inclus.' : "Affiche les NOTAM dans ce rayon et ajoute les terrains voisins. Si vous tracez une route, c'est elle qui compte.";
 }
 $('form').onsubmit = async e => {
   e.preventDefault();
@@ -868,7 +875,7 @@ $('form').onsubmit = async e => {
   $('charger').disabled = true; $('charger').textContent = 'Chargement…';
   $('etat').innerHTML = '<p>Interrogation de SOFIA-Briefing, cela peut prendre une trentaine de secondes.</p>';
   const tous = new Map();
-  let zonesOk = false;
+  let zonesOk = false, cause = '';
   let snow = false;
   const ajouter = (r, nom) => {
     r.notams.forEach(n => tous.set(n.id, n));
@@ -876,16 +883,16 @@ $('form').onsubmit = async e => {
     if (r.annonce !== r.notams.length) msg.push(['erreur', `${nom} : ${r.notams.length} NOTAM lus sur ${r.annonce} annoncés. Vérifiez sur SOFIA.`]);
   };
   try { ajouter(await demander('api/zones?' + p), 'Zones'); zonesOk = true; }
-  catch (err) { msg.push(['erreur', `NOTAM de zone non chargés : ${err.message}`]); }
+  catch (err) { cause = err.message; msg.push(['erreur', `NOTAM de zone non chargés : ${err.message}`]); }
   if (invalides.length) msg.push(['erreur', `Code non reconnu : ${invalides.join(', ')}. Utilisez le code OACI à 4 lettres.`]);
   let auto = [];
   try { auto = (await aerosProches()).filter(c => !bons.includes(c)); }
   catch (err) { msg.push(['erreur', `Liste des aérodromes indisponible (${err.message}) : les terrains voisins ne sont pas ajoutés. Saisissez leurs codes.`]); }
   auto.forEach(c => interroges.add(c));
   const demandes = [...bons, ...auto], inconnus = [], echecs = [];
-  let cause = '';
   // SOFIA rejette toute la demande si un seul code est inconnu : on coupe alors le groupe en deux
   const chercher = async l => {
+    if (/injoignable/.test(cause)) { echecs.push(...l); return; } // SOFIA en panne : inutile d'insister pour chaque groupe
     try { ajouter(await demander(`api/aerodromes?${p}&codes=${l.join(',')}`), 'Aérodromes'); }
     catch (err) {
       if (!/aucun aérodrome/i.test(err.message)) { echecs.push(...l); cause = err.message; return; }
@@ -899,8 +906,8 @@ $('form').onsubmit = async e => {
     const lus = demandes.filter(c => !inconnus.includes(c) && !echecs.includes(c));
     const sans = lus.filter(c => ![...tous.values()].some(n => n.itemA.includes(c) || n.sectionCode === c));
     const autoLus = lus.filter(c => auto.includes(c));
-    if (autoLus.length) msg.push(['', `${autoLus.length} aérodrome${autoLus.length > 1 ? 's interrogés' : ' interrogé'}${zone().secteur ? ' dans le secteur' : ` à moins de ${zone().max} NM ${zone().nom} : ${autoLus.join(', ')}`}.`]);
-    if (echecs.length) msg.push(['erreur', `NOTAM d'aérodrome non chargés pour ${echecs.join(', ')} (${cause}). Relancez, ou consultez SOFIA.`]);
+    if (autoLus.length) msg.push(['', `${autoLus.length} aérodrome${autoLus.length > 1 ? 's interrogés' : ' interrogé'}${zone().secteur ? ' ' + zone().ou : ` à moins de ${zone().max} NM ${zone().nom} : ${autoLus.join(', ')}`}.`]);
+    if (echecs.length) msg.push(['erreur', `NOTAM d'aérodrome non chargés pour ${echecs.length > 15 ? echecs.length + ' terrains' : echecs.join(', ')} (${cause}). Relancez, ou consultez SOFIA.`]);
     if (inconnus.length) msg.push(['erreur', `Inconnu de SOFIA, NOTAM non vérifiés : ${inconnus.join(', ')}.`]);
     const muets = sans.filter(c => bons.includes(c)); // seulement les terrains tapés : la liste du secteur serait trop longue
     if (muets.length) msg.push(['alerte', `Aucun NOTAM reçu pour ${muets.join(', ')}.`]);
@@ -928,7 +935,7 @@ $('form').onsubmit = async e => {
   relier(notams, sups);
   msg.push(...ajouterRtba(quand, zonesOk));
   notams.push(...trierSups(sups, quand.jour));
-  if (route.length < 2 && $('mode').value === 'secteur') carte.fitBounds(BORD_SECTEUR, { animate: false });
+  if (route.length < 2 && $('mode').value !== 'autour') carte.fitBounds(cadre(), { animate: false });
   if (route.length < 2 && $('mode').value === 'autour' && bons.length && +$('rayon').value > 0) {
     // Terrain absent de la base IGN : sa position est lue dans ses propres NOTAM
     const manque = [];
@@ -963,7 +970,7 @@ carte.on('moveend', lienOaci); lienOaci();
 /* ---------- Fichier du jour, pour le téléphone ---------- */
 let dernier = null, jourChoisi = false;
 
-// Le PC (ou le robot de 08h00) enregistre ce qui concerne le secteur ; le téléphone ne fait que l'afficher
+// Le PC (ou le robot de 08h00) enregistre ce qui concerne la France métropolitaine ; le téléphone ne fait que l'afficher
 function exporter() {
   const z = zone(), ici = x => !x.env || z.dist(x.env.c) - x.env.r <= z.max;
   const court = f => JSON.parse(JSON.stringify(f, (k, v) => typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1e5) / 1e5 : v));
@@ -1005,8 +1012,18 @@ $('periode').addEventListener('change', majFormulaire);
 $('mode').addEventListener('change', () => { majFormulaire(); majRoute(); completer(); });
 const COLLECTE = LOCAL && new URLSearchParams(location.search).has('collecte');
 if (!COLLECTE) try { $('aeros').value = localStorage.getItem('aeros') || ''; } catch {}
-majRoute();
-carte.fitBounds(BORD_SECTEUR, { animate: false });
+if (!LOCAL) {
+  $('bloc-vue').hidden = false;
+  try { if (localStorage.getItem('vue') === 'secteur') $('vue').value = 'secteur'; } catch {}
+  $('mode').value = $('vue').value;
+  $('vue').addEventListener('change', () => {
+    $('mode').value = $('vue').value; endroit = null;
+    try { localStorage.setItem('vue', $('vue').value); } catch {}
+    majRoute(); carte.fitBounds(cadre(), { animate: false });
+  });
+}
+majFormulaire(); majRoute();
+carte.fitBounds(cadre(), { animate: false });
 if (!LOCAL) {
   $('form').hidden = true; $('etat').innerHTML = ''; $('entete-tel').hidden = false; $('entete-tel').innerHTML = '<p>Chargement…</p>';
   lireJour();

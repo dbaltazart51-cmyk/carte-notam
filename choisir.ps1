@@ -30,7 +30,7 @@ foreach ($h in 8, 9) {
     $cible = [TimeZoneInfo]::ConvertTimeToUtc([datetime]::SpecifyKind($local.Date.AddHours($h), 'Unspecified'), $paris)
     if ($dernier -ge $cible) { continue }                       # deja fait
     $attente = ($cible - $t).TotalSeconds
-    if ($attente -gt 45 * 60) { break }                         # trop tot : le prochain demarrage s'en charge
+    if ($attente -gt 130 * 60) { break }                         # trop tot : le prochain demarrage s'en charge
     if ($local.Hour -ge 12) { break }                           # la matinee est passee
     Write-Host ("Mise a jour de {0:00}h00, attente de {1} s." -f $h, [Math]::Max(0, [int]$attente))
     if ($attente -gt 0 -and -not $SansAttendre) { Start-Sleep -Seconds ([int][Math]::Ceiling($attente)) }
