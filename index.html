@@ -414,7 +414,9 @@ async function chargerSups(jour, avance) {
     while (i < l.length) {
       const s = l[i++];
       try {
-        let t; try { t = await texteSup(s.id); } catch { await new Promise(f => setTimeout(f, 1500)); t = await texteSup(s.id); }
+        let t; for (const pause of [1500, 8000, 20000, 0]) { // relire ce seul document vaut mieux que tout recharger
+          try { t = await texteSup(s.id); break; } catch (e) { if (!pause) throw e; await new Promise(f => setTimeout(f, pause)); }
+        }
         Object.assign(s, lireSup(t, jour, OUVRE - dec, FERME - dec), { lu: true, codes: [...new Set((s.titre + ' ' + (t.match(/AD\s*:[^\n]*/) || [''])[0]).match(/\bLF[A-Z]{2}\b/g) || [])] });
         s.zones.forEach(z => { if (!z.formes.length && z.ref) { const p = zonesCitees(z.ref, publiees); z.formes = p.map(x => ({ type: 'poly', pts: x.pts })); } });
       } catch (e) { console.warn('SUP illisible', s.num, e); rates.push(s.num); }
