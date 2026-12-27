@@ -43,6 +43,9 @@ button.actif { background:var(--ink); color:#fff; }
 .deux { display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:end; }
 #liste { flex:1 0 auto; }
 #liste h2 { font-size:13px; margin:0; padding:8px 16px; background:var(--tint); position:sticky; top:0; display:flex; justify-content:space-between; gap:8px; align-items:center; }
+#terrains { border-top:6px solid var(--line); padding-bottom:8px; }
+#terrains h2 { font-size:13px; margin:0; padding:8px 16px; background:var(--tint); }
+#terrains .saisie { padding:12px 16px; } #terrains .saisie p { margin:6px 0 0; font-size:12px; color:var(--soft); }
 #liste h2 button { padding:1px 8px; font-size:12px; font-weight:400; }
 details { border-bottom:1px solid var(--line); border-left:5px solid var(--c); }
 summary { padding:8px 14px 8px 11px; cursor:pointer; list-style:none; }
@@ -99,6 +102,7 @@ a.num { color:var(--accent); text-decoration:underline; text-underline-offset:3p
   </header>
   <div id="etat" aria-live="polite"><p>Chargez les NOTAM et les SUP AIP de la journée.</p></div>
   <div id="filtres">
+    <button type="button" id="vers-terrains" style="width:100%;margin-bottom:10px">NOTAM de mes terrains, en bas de page</button>
     <label style="margin-bottom:4px">Impact pour un vol à vue à 500 ft sol</label>
     <div id="cats"></div>
     <div id="bloc-vue" hidden style="margin:6px 0"><label for="vue">Afficher</label><select id="vue"><option value="france">France métropolitaine</option><option value="secteur">Mon secteur (sud-ouest)</option></select></div>
@@ -124,6 +128,12 @@ a.num { color:var(--accent); text-decoration:underline; text-underline-offset:3p
     </div>
   </div>
   <div id="liste"></div>
+  <section id="terrains">
+    <form class="saisie" id="form-terrains"><label for="mes-terrains">Mes terrains (codes OACI)</label>
+      <div style="display:flex;gap:8px"><input type="text" id="mes-terrains" placeholder="LFBG LFBD LFBI" autocomplete="off" autocapitalize="characters" spellcheck="false"><button>Afficher</button></div>
+      <p>Tous leurs NOTAM de la journée, IFR compris, sans les filtres du haut. Seuls les obstacles manquent. Votre liste reste dans cet appareil.</p></form>
+    <div id="liste-terrains"></div>
+  </section>
   <footer>Aide à la lecture, ne remplace pas le briefing officiel. Source : <a href="https://sofia-briefing.aviation-civile.gouv.fr/" target="_blank" rel="noopener">SOFIA-Briefing (DGAC/SIA)</a>. SUP AIP : <a href="https://www.sia.aviation-civile.gouv.fr/documents/supaip/aip/id/6" target="_blank" rel="noopener">SIA</a>, contours et horaires lus automatiquement. Zones publiées : <a href="https://github.com/kanapitsas/sia-vfr" target="_blank" rel="noopener">sia-vfr</a> (données SIA, Licence Ouverte). RTBA : activations lues dans les NOTAM, à vérifier sur la <a href="https://www.sia.aviation-civile.gouv.fr/schedules" target="_blank" rel="noopener">page AZBA du SIA</a>. Les obstacles ne sont pas affichés.</footer>
 </section>
 <main id="carte" aria-label="Carte des NOTAM"></main>
@@ -724,7 +734,28 @@ function fiche(n) {
   <pre>${lierSups(esc(n.rtba ? b.itemE : n.texte))}</pre>${!n.rtba && n.texte !== b.itemE ? `<details style="--c:transparent"><summary>Texte anglais</summary><pre>${lierSups(esc(b.itemE))}</pre></details>` : ''}
   <pre>Q) ${esc(q.fir)}/Q${esc(q.code23)}${esc(q.code45)}/${esc(q.traffic)}/${esc(q.purpose)}/${esc(q.scope)}/${fl3(q.lower)}/${fl3(q.upper)}/${esc(b.coordinates)}${fl3(b.radius)}</pre></div></details>`;
 }
+/* ---------- Mes terrains : tous les NOTAM des aérodromes choisis, sans filtre ---------- */
+const mesTerrains = () => [...new Set($('mes-terrains').value.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean))];
+const FAMILLES = [[/^FA/, 'Aérodrome'], [/^M/, 'Pistes et voies'], [/^[ING]/, 'ILS et radionavigation'], [/^C/, 'Radar et radio'], [/^L/, 'Balisage'], [/^P/, 'Procédures'], [/^[SA]/, 'Contrôle et espace'], [/^F/, 'Services'], [/^[WR]/, 'Activités et zones'], [/^/, 'Autre']];
+function afficherTerrains() {
+  const verifies = dernier && dernier.terrains, codes = mesTerrains();
+  $('liste-terrains').innerHTML = !charge ? '<p class="vide">Les NOTAM de vos terrains s\'afficheront après le chargement.</p>' : codes.map(c => {
+    if (!/^[A-Z]{4}$/.test(c)) return `<h2>${esc(c)}</h2><p class="fin">Code non reconnu : il faut 4 lettres.</p>`;
+    const l = notams.filter(n => !n.sup && !n.rtba && (n.brut.itemA.includes(c) || n.brut.sectionCode === c)).map(n => {
+      const q = n.brut.qLine, f = FAMILLES.findIndex(x => x[0].test(q.code23));
+      return { n, f, hs: /^(AS|AU|AW|LC)$/.test(q.code45) || /HORS SERVICE|INUTILISABLE|INDISPONIBLE|FERM[EÉ]|\bU\/S\b|UNSERVICEABLE|CLOSED/i.test(n.texte + ' ' + n.brut.itemE) };
+    }).sort((a, b) => b.hs - a.hs || a.f - b.f);
+    // Ne jamais laisser croire « rien à signaler » pour un terrain qui n'a pas été interrogé
+    const lu = verifies && verifies.includes(c), doute = lu ? '' : `<p class="fin" style="background:#fde4e4;color:#8c1111">${verifies ? 'Terrain non interrogé dans SOFIA' : 'Lecture complète de ce terrain non confirmée'} : consultez SOFIA.</p>`;
+    return `<h2>${c} : ${l.length} NOTAM</h2>${doute}${!l.length && lu ? '<p class="fin">Aucun NOTAM reçu pour ce terrain.</p>' : ''}` + l.map(({ n, f, hs }) => {
+      const b = n.brut;
+      return `<details style="--c:${hs ? '#d0021b' : '#6b7480'}"><summary><span class="num">${esc(n.num)}</span> <span class="lieu">${FAMILLES[f][1]}${hs ? ', <strong style="color:#b00016">fermé ou hors service</strong>' : ''}${n.vfr ? '' : ', IFR'}</span><span class="apercu">${esc(n.texte)}</span></summary>
+      <div class="corps"><dl><dt>Du</dt><dd>${esc(dateFR(b.startValidity))}</dd><dt>Au</dt><dd>${esc(dateFR(b.endValidity))}${b.estimation ? ' (estimé)' : ''}</dd>${b.itemD ? `<dt>Horaires</dt><dd><strong>${esc(b.itemD)}</strong></dd>` : ''}${b.itemF || b.itemG ? `<dt>Vertical</dt><dd>${esc(b.itemF || '?')} à ${esc(b.itemG || '?')}</dd>` : ''}</dl><pre>${lierSups(esc(n.texte))}</pre>${n.texte !== b.itemE ? `<details style="--c:transparent"><summary>Texte anglais</summary><pre>${lierSups(esc(b.itemE))}</pre></details>` : ''}</div></details>`;
+    }).join('');
+  }).join('') || '<p class="vide">Tapez vos codes ci-dessus, séparés par un espace.</p>';
+}
 function afficher() {
+  afficherTerrains();
   reclasser();
   const vus = filtrer();
   const deja = new Set();
@@ -887,9 +918,10 @@ $('form').onsubmit = async e => {
   try { ajouter(await demander('api/zones?' + p), 'Zones'); zonesOk = true; }
   catch (err) { cause = err.message; msg.push(['erreur', `NOTAM de zone non chargés : ${err.message}`]); }
   if (invalides.length) msg.push(['erreur', `Code non reconnu : ${invalides.join(', ')}. Utilisez le code OACI à 4 lettres.`]);
-  let auto = [];
+  let auto = [], terrainsLus = [];
   try { auto = (await aerosProches()).filter(c => !bons.includes(c)); }
   catch (err) { msg.push(['erreur', `Liste des aérodromes indisponible (${err.message}) : les terrains voisins ne sont pas ajoutés. Saisissez leurs codes.`]); }
+  auto = [...new Set([...auto, ...mesTerrains().filter(c => /^[A-Z]{4}$/.test(c) && !bons.includes(c))])];
   auto.forEach(c => interroges.add(c));
   // Codes que SOFIA ne connaît pas (essai du 27/12/2026) : un seul fait rejeter tout son groupe. Ils restent signalés.
   const absents = auto.filter(c => ['LFPC', 'LFQS', 'LFSY', 'LFXI', 'LFXQ', 'LFYD'].includes(c));
@@ -909,7 +941,7 @@ $('form').onsubmit = async e => {
   };
   for (let i = 0; i < demandes.length; i += 30) await chercher(demandes.slice(i, i + 30));
   if (demandes.length) {
-    const lus = demandes.filter(c => !inconnus.includes(c) && !echecs.includes(c));
+    const lus = terrainsLus = demandes.filter(c => !inconnus.includes(c) && !echecs.includes(c));
     const sans = lus.filter(c => ![...tous.values()].some(n => n.itemA.includes(c) || n.sectionCode === c));
     const autoLus = lus.filter(c => auto.includes(c));
     if (autoLus.length) msg.push(['', `${autoLus.length} aérodrome${autoLus.length > 1 ? 's interrogés' : ' interrogé'}${zone().secteur ? ' ' + zone().ou : ` à moins de ${zone().max} NM ${zone().nom} : ${autoLus.join(', ')}`}.`]);
@@ -955,7 +987,7 @@ $('form').onsubmit = async e => {
   }
   const m = new Date().toISOString();
   $('etat').innerHTML = (charge ? `<p><strong>${tous.size} NOTAM reçus${zonesOk ? '' : ' (incomplet)'} et ${sups.filter(s => s.lu).length} SUP AIP lus${supOk ? '' : ' (incomplet)'}</strong>, pour le ${esc(quand.nom)}. Reçus le ${esc(dateFR(m))}.</p>` : '') + msg.map(([c, t]) => `<p class="${c}">${esc(t)}</p>`).join('');
-  dernier = { jour: quand.jour, nom: quand.nom, genere: m, complet: zonesOk && supOk && !echecs.length, messages: msg.filter(x => x[0] === 'erreur' || /SNOWTAM|^RTBA/.test(x[1])) };
+  dernier = { jour: quand.jour, nom: quand.nom, genere: m, terrains: terrainsLus, complet: zonesOk && supOk && !echecs.length, messages: msg.filter(x => x[0] === 'erreur' || /SNOWTAM|^RTBA/.test(x[1])) };
   $('charger').disabled = false; $('charger').textContent = 'Charger les NOTAM';
   occupe = false;
   majRoute();
@@ -975,6 +1007,14 @@ carte.on('moveend', lienOaci); lienOaci();
 
 /* ---------- Fichier du jour, pour le téléphone ---------- */
 let dernier = null, jourChoisi = false;
+$('mes-terrains').value = 'LFBG';
+try { $('mes-terrains').value = localStorage.getItem('terrains') ?? 'LFBG'; } catch {}
+$('form-terrains').onsubmit = e => {
+  e.preventDefault(); $('mes-terrains').value = mesTerrains().join(' '); $('mes-terrains').blur();
+  try { localStorage.setItem('terrains', $('mes-terrains').value); } catch {}
+  afficherTerrains();
+};
+$('vers-terrains').onclick = () => $('terrains').scrollIntoView();
 
 // Le PC (ou le robot de 08h00) enregistre ce qui concerne la France métropolitaine ; le téléphone ne fait que l'afficher
 function exporter() {
