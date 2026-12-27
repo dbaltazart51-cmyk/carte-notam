@@ -150,12 +150,13 @@ const RAYON_GENERAL = 100; // NM : au-delà, le NOTAM concerne une région enti�
 
 // Impact pour un vol à vue à 500 ft sol, du plus fort au plus faible
 const VOL = 500; // ft sol
+const AU_DESSUS = 5000; // ft : plancher à partir duquel une zone est « au-dessus de vous » (demande de l'utilisateur)
 const CATS = {
   1: ['Danger direct', '#d0021b', 'zones réglementées ou interdites, RTBA actif, tirs'],
   2: ['Vigilance forte', '#e87400', 'drones, parachutage, voltige, oiseaux'],
   3: ['À connaître', '#b59b00', 'aérodromes, CTR, RMZ, fréquences'],
   4: ['Impact faible', '#0b5fc0', 'IFR, radionavigation'],
-  5: ['Au-dessus de vous', '#6b7480', 'plancher nettement plus haut que 500 ft sol']
+  5: ['Au-dessus de vous', '#6b7480', 'plancher à 5 000 ft ou plus (davantage en montagne)']
 };
 
 /* ---------- Géométrie ---------- */
@@ -341,7 +342,8 @@ function impact(n, relief) {
     return h >= VOL ? [1, `obstacle de ${ft}`] : h >= 300 ? [2, `obstacle de ${ft}`] : [4, `obstacle de ${ft}`];
   }
   const bas = lireNiveau(n.itemF) || (q.lower > 0 ? { ft: q.lower * 100, sol: false } : { ft: 0, sol: true });
-  if (bas.ft >= (bas.sol ? VOL + 500 : relief + VOL + 500)) return [5, `plancher à ${n.itemF || 'FL' + fl3(q.lower)}`];
+  // En montagne, 5 000 ft d'altitude peut être au ras du sol : le relief relève alors le seuil
+  if (bas.ft >= (bas.sol ? AU_DESSUS : Math.max(AU_DESSUS, relief + VOL + 500))) return [5, `plancher à ${n.itemF || 'FL' + fl3(q.lower)}`];
   const haut = lireNiveau(n.itemG);
   if (/^R/.test(c)) {
     if (q.code45 === 'CD') return [3, 'zone annoncée désactivée'];
