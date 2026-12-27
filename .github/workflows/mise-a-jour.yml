@@ -4,12 +4,18 @@ name: Mise a jour du matin
 # puis choisir.ps1 attend l'heure exacte. Un depart inutile s'arrete tout de suite.
 on:
   schedule:
-    - cron: '17,37 5-8 * * *'
+    - cron: '17,37 3-8 * * *'
   workflow_dispatch:
+    inputs:
+      notifier:
+        description: Envoyer un message d'essai
+        type: boolean
+        default: false
 permissions:
   contents: write
   pages: write
   id-token: write
+  issues: write
 concurrency:
   group: mise-a-jour
 env:
@@ -17,7 +23,7 @@ env:
 jobs:
   choisir:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 160
     outputs:
       faire: ${{ steps.c.outputs.faire }}
       cible: ${{ steps.c.outputs.cible }}
@@ -129,8 +135,25 @@ jobs:
     if: always() && needs.choisir.outputs.faire == 'oui' && needs.verifier.outputs.ok != 'oui'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      ok: ${{ steps.v.outputs.ok }}
     steps:
       - uses: actions/checkout@v4
-      - name: Controler de nouveau, et signaler l'echec
+      - id: v
+        name: Controler de nouveau, et signaler l'echec
         shell: pwsh
         run: ./verifier.ps1 -Page $env:PAGE -Cible '${{ needs.choisir.outputs.cible }}' -Dernier
+
+  prevenir:
+    needs: [choisir, verifier, reverifier]
+    if: always() && needs.choisir.outputs.faire == 'oui' && (github.event_name == 'schedule' || inputs.notifier)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prevenir, une seule fois, pour la mise a jour de 08h00
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONTROLE: ${{ (needs.verifier.outputs.ok == 'oui' || needs.reverifier.outputs.ok == 'oui') && 'oui' || 'non' }}
+        run: ./prevenir.ps1 -Page $env:PAGE -Cible '${{ needs.choisir.outputs.cible }}' -Controle $env:CONTROLE -Essai:('${{ inputs.notifier }}' -eq 'true')
