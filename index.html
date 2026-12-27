@@ -115,7 +115,7 @@ a.num { color:var(--accent); text-decoration:underline; text-underline-offset:3p
       <div><label for="solmin">Rien sous (ft sol)</label><input type="number" id="solmin" min="0" max="5000" value="330"></div>
     </div>
     <label class="case" style="margin-top:6px"><input type="checkbox" id="voir-aeros" checked> Points des aérodromes, à toucher pour lire leurs NOTAM</label>
-    <small id="note-aeros" style="display:block;color:var(--soft)">Bleu : au moins un NOTAM. Blanc : aucun. Gris : terrain non lu, consultez SOFIA.</small>
+    <small id="note-aeros" style="display:block;color:var(--soft)">Bleu : au moins un NOTAM. Blanc : aucun. Gris : terrain non lu, consultez SOFIA. Seuls les terrains avec une LDA publiée d'au moins 1 000 m sont affichés (AIP du 24/12/2026, hors réductions par NOTAM).</small>
     <div id="bloc-fixes" hidden style="margin:6px 0">
       <label class="case"><input type="checkbox" data-fixe="rdp"> Tracer les zones permanentes R, D, P</label>
       <label class="case"><input type="checkbox" data-fixe="ctl"> Tracer les CTR, TMA, RMZ, TMZ</label>
@@ -658,6 +658,9 @@ async function aerodromes() {
 }
 /* ---------- Points des aérodromes ---------- */
 let points = [];              // [{ code, nom, p }], France métropolitaine
+// Terrains ayant au moins un sens de piste avec LDA >= 1000 m : AIP et VAC du SIA, cycle du 24/12/2026, relevés le 27/12/2026.
+// LESO et LSGG, hors AIP France, sont gardés d'après la longueur de leur piste.
+const LDA_1000 = new Set('LESO LFAC LFAF LFAG LFAQ LFAT LFAV LFAY LFBA LFBC LFBD LFBE LFBF LFBG LFBH LFBI LFBK LFBL LFBM LFBN LFBO LFBP LFBR LFBS LFBT LFBU LFBX LFBZ LFCC LFCG LFCH LFCI LFCJ LFCK LFCM LFCO LFCP LFCR LFCT LFCU LFCV LFCW LFCY LFCZ LFDF LFDG LFDH LFDJ LFDM LFDN LFED LFEI LFEM LFES LFET LFEV LFEY LFFD LFFI LFFN LFFQ LFGA LFGB LFGJ LFGL LFGP LFGR LFGW LFHD LFHO LFHP LFHQ LFHS LFHX LFHY LFIF LFIG LFIL LFJA LFJB LFJL LFJR LFJU LFJY LFKB LFKC LFKF LFKJ LFKO LFKS LFLA LFLB LFLC LFLD LFLH LFLI LFLL LFLM LFLN LFLO LFLP LFLQ LFLS LFLT LFLU LFLV LFLW LFLX LFLY LFMA LFMC LFMD LFMH LFMI LFMK LFML LFMN LFMO LFMP LFMQ LFMS LFMT LFMU LFMV LFMY LFMZ LFNB LFNE LFNF LFNH LFNQ LFNT LFNU LFOA LFOB LFOC LFOD LFOE LFOH LFOI LFOJ LFOK LFOM LFOP LFOQ LFOT LFOU LFOV LFOX LFOZ LFPB LFPC LFPD LFPE LFPG LFPK LFPM LFPN LFPO LFPT LFPV LFQB LFQC LFQE LFQF LFQG LFQJ LFQK LFQM LFQP LFQQ LFQT LFQV LFQW LFRB LFRC LFRD LFRG LFRH LFRI LFRJ LFRK LFRL LFRM LFRN LFRO LFRQ LFRS LFRT LFRU LFRV LFRZ LFSB LFSD LFSG LFSI LFSL LFSM LFSN LFSO LFSP LFST LFSV LFSW LFSX LFTF LFTH LFTW LFTZ LFXA LFXB LFXU LSGG'.split(' '));
 carte.createPane('aeros').style.zIndex = 450; // au-dessus des zones, sinon un grand NOTAM les cacherait
 const calqueAeros = L.layerGroup().addTo(carte), renduAeros = L.canvas({ pane: 'aeros' });
 const terrainLu = c => !!(charge && dernier && dernier.terrains && dernier.terrains.includes(c));
@@ -680,7 +683,7 @@ function aeroTouche(pt) {
   return m;
 }
 async function chargerPoints(l) {
-  try { points = l && l.length ? l : (await aerodromes()).filter(a => distFrance(a.p) <= MARGE); dessinerAeros(); }
+  try { points = (l && l.length ? l : (await aerodromes()).filter(a => distFrance(a.p) <= MARGE)).filter(a => LDA_1000.has(a.code)); dessinerAeros(); }
   catch (e) { console.warn(e); $('note-aeros').textContent = 'Position des aérodromes non chargée : utilisez « Mes terrains », en bas de page.'; }
 }
 $('voir-aeros').addEventListener('change', dessinerAeros);
