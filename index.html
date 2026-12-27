@@ -114,6 +114,8 @@ a.num { color:var(--accent); text-decoration:underline; text-underline-offset:3p
       <label class="case"><input type="checkbox" id="zonesSeules" checked> Zones seulement</label>
       <div><label for="solmin">Rien sous (ft sol)</label><input type="number" id="solmin" min="0" max="5000" value="330"></div>
     </div>
+    <label class="case" style="margin-top:6px"><input type="checkbox" id="voir-aeros" checked> Points des aérodromes, à toucher pour lire leurs NOTAM</label>
+    <small id="note-aeros" style="display:block;color:var(--soft)">Bleu : au moins un NOTAM. Blanc : aucun. Gris : terrain non lu, consultez SOFIA.</small>
     <div id="bloc-fixes" hidden style="margin:6px 0">
       <label class="case"><input type="checkbox" data-fixe="rdp"> Tracer les zones permanentes R, D, P</label>
       <label class="case"><input type="checkbox" data-fixe="ctl"> Tracer les CTR, TMA, RMZ, TMZ</label>
@@ -649,11 +651,41 @@ async function aerodromes() {
     // Coordonnées en longitude, latitude, avec parfois une altitude
     const pas = Array.isArray(f.geometry.coordinates[0]) ? f.geometry.coordinates.flat(f.geometry.type === 'MultiPolygon' ? 2 : 1)[0].length : f.geometry.coordinates.length;
     for (let i = 0; i < pts.length; i += pas) { lon.push(pts[i]); lat.push(pts[i + 1]); }
-    l.push({ code, p: [(Math.min(...lat) + Math.max(...lat)) / 2, (Math.min(...lon) + Math.max(...lon)) / 2] });
+    l.push({ code, nom: (f.properties.toponyme || '').trim(), p: [(Math.min(...lat) + Math.max(...lat)) / 2, (Math.min(...lon) + Math.max(...lon)) / 2] });
   }
   if (l.length < 300) throw new Error('liste incomplète');
   return listeAeros = l;
 }
+/* ---------- Points des aérodromes ---------- */
+let points = [];              // [{ code, nom, p }], France métropolitaine
+carte.createPane('aeros').style.zIndex = 450; // au-dessus des zones, sinon un grand NOTAM les cacherait
+const calqueAeros = L.layerGroup().addTo(carte), renduAeros = L.canvas({ pane: 'aeros' });
+const terrainLu = c => !!(charge && dernier && dernier.terrains && dernier.terrains.includes(c));
+const notamsTerrain = c => notams.filter(n => !n.sup && !n.rtba && (n.brut.itemA.includes(c) || n.brut.sectionCode === c));
+function dessinerAeros() {
+  calqueAeros.clearLayers();
+  if (!$('voir-aeros').checked) return;
+  const z = carte.getZoom(), avec = new Set(notams.filter(n => !n.sup && !n.rtba).flatMap(n => [n.brut.sectionCode, ...(n.brut.itemA.match(/[A-Z]{4}/g) || [])]));
+  for (const a of points) {
+    const n = avec.has(a.code), lu = terrainLu(a.code);
+    // De près, sur la carte OACI, le point laisse voir le symbole imprimé du terrain
+    L.circleMarker(a.p, { pane: 'aeros', renderer: renduAeros, interactive: false, radius: z < 6.5 ? 1.8 : z < 7.5 ? 3 : z < 9 ? 5 : 8, color: n || lu ? '#0b2f6b' : '#6b7480', weight: z < 6.5 ? 0.7 : z < 7.5 ? 1 : 2, fillColor: n ? '#1f5fd0' : lu ? '#fff' : '#aeb5bf', fillOpacity: LOCAL && z >= 9 ? 0.3 : 0.95 }).addTo(calqueAeros);
+  }
+}
+// Le terrain le plus proche du doigt, à 14 pixels au plus
+function aeroTouche(pt) {
+  if (!$('voir-aeros').checked) return null;
+  let m = null, d = 14;
+  for (const a of points) { const e = carte.latLngToContainerPoint(a.p).distanceTo(pt); if (e <= d) { d = e; m = a; } }
+  return m;
+}
+async function chargerPoints(l) {
+  try { points = l && l.length ? l : (await aerodromes()).filter(a => distFrance(a.p) <= MARGE); dessinerAeros(); }
+  catch (e) { console.warn(e); $('note-aeros').textContent = 'Position des aérodromes non chargée : utilisez « Mes terrains », en bas de page.'; }
+}
+$('voir-aeros').addEventListener('change', dessinerAeros);
+carte.on('zoomend', dessinerAeros);
+
 async function aerosProches() {
   if (route.length < 2 && $('mode').value === 'autour' && (!saisis.length || !(+$('rayon').value > 0))) return [];
   const l = await aerodromes();
@@ -737,25 +769,27 @@ function fiche(n) {
 /* ---------- Mes terrains : tous les NOTAM des aérodromes choisis, sans filtre ---------- */
 const mesTerrains = () => [...new Set($('mes-terrains').value.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean))];
 const FAMILLES = [[/^FA/, 'Aérodrome'], [/^M/, 'Pistes et voies'], [/^[ING]/, 'ILS et radionavigation'], [/^C/, 'Radar et radio'], [/^L/, 'Balisage'], [/^P/, 'Procédures'], [/^[SA]/, 'Contrôle et espace'], [/^F/, 'Services'], [/^[WR]/, 'Activités et zones'], [/^/, 'Autre']];
-function afficherTerrains() {
-  const verifies = dernier && dernier.terrains, codes = mesTerrains();
-  $('liste-terrains').innerHTML = !charge ? '<p class="vide">Les NOTAM de vos terrains s\'afficheront après le chargement.</p>' : codes.map(c => {
-    if (!/^[A-Z]{4}$/.test(c)) return `<h2>${esc(c)}</h2><p class="fin">Code non reconnu : il faut 4 lettres.</p>`;
-    const l = notams.filter(n => !n.sup && !n.rtba && (n.brut.itemA.includes(c) || n.brut.sectionCode === c)).map(n => {
+function blocTerrain(c, bouton = '') {
+    const verifies = dernier && dernier.terrains, a = points.find(x => x.code === c);
+    const l = notamsTerrain(c).map(n => {
       const q = n.brut.qLine, f = FAMILLES.findIndex(x => x[0].test(q.code23));
       return { n, f, hs: /^(AS|AU|AW|LC)$/.test(q.code45) || /HORS SERVICE|INUTILISABLE|INDISPONIBLE|FERM[EÉ]|\bU\/S\b|UNSERVICEABLE|CLOSED/i.test(n.texte + ' ' + n.brut.itemE) };
     }).sort((a, b) => b.hs - a.hs || a.f - b.f);
     // Ne jamais laisser croire « rien à signaler » pour un terrain qui n'a pas été interrogé
     const lu = verifies && verifies.includes(c), doute = lu ? '' : `<p class="fin" style="background:#fde4e4;color:#8c1111">${verifies ? 'Terrain non interrogé dans SOFIA' : 'Lecture complète de ce terrain non confirmée'} : consultez SOFIA.</p>`;
-    return `<h2>${c} : ${l.length} NOTAM</h2>${doute}${!l.length && lu ? '<p class="fin">Aucun NOTAM reçu pour ce terrain.</p>' : ''}` + l.map(({ n, f, hs }) => {
+    return `<h2><span>${c}${a && a.nom ? ', ' + esc(a.nom) : ''} : ${l.length} NOTAM</span>${bouton}</h2>${doute}${!l.length && lu ? '<p class="fin">Aucun NOTAM reçu pour ce terrain.</p>' : ''}` + l.map(({ n, f, hs }) => {
       const b = n.brut;
       return `<details style="--c:${hs ? '#d0021b' : '#6b7480'}"><summary><span class="num">${esc(n.num)}</span> <span class="lieu">${FAMILLES[f][1]}${hs ? ', <strong style="color:#b00016">fermé ou hors service</strong>' : ''}${n.vfr ? '' : ', IFR'}</span><span class="apercu">${esc(n.texte)}</span></summary>
       <div class="corps"><dl><dt>Du</dt><dd>${esc(dateFR(b.startValidity))}</dd><dt>Au</dt><dd>${esc(dateFR(b.endValidity))}${b.estimation ? ' (estimé)' : ''}</dd>${b.itemD ? `<dt>Horaires</dt><dd><strong>${esc(b.itemD)}</strong></dd>` : ''}${b.itemF || b.itemG ? `<dt>Vertical</dt><dd>${esc(b.itemF || '?')} à ${esc(b.itemG || '?')}</dd>` : ''}</dl><pre>${lierSups(esc(n.texte))}</pre>${n.texte !== b.itemE ? `<details style="--c:transparent"><summary>Texte anglais</summary><pre>${lierSups(esc(b.itemE))}</pre></details>` : ''}</div></details>`;
     }).join('');
-  }).join('') || '<p class="vide">Tapez vos codes ci-dessus, séparés par un espace.</p>';
+}
+function afficherTerrains() {
+  $('liste-terrains').innerHTML = !charge ? '<p class="vide">Les NOTAM de vos terrains s\'afficheront après le chargement.</p>' : mesTerrains().map(c =>
+    /^[A-Z]{4}$/.test(c) ? blocTerrain(c) : `<h2>${esc(c)}</h2><p class="fin">Code non reconnu : il faut 4 lettres.</p>`
+  ).join('') || '<p class="vide">Tapez vos codes ci-dessus, séparés par un espace.</p>';
 }
 function afficher() {
-  afficherTerrains();
+  afficherTerrains(); dessinerAeros();
   reclasser();
   const vus = filtrer();
   const deja = new Set();
@@ -769,9 +803,11 @@ function afficher() {
   }));
 
   let h = '';
-  if (endroit) {
-    const ici = vus.filter(n => touche(n, endroit.p, endroit.tol));
-    h = `<h2><span>${ici.length} NOTAM à cet endroit</span><button type="button" id="tous">Voir tous</button></h2>` + (ici.map(fiche).join('') || '<p class="vide">Aucun NOTAM tracé ici avec ces filtres.</p>');
+  if (endroit && !charge) h = `<h2><span>${endroit.aero.code}, ${esc(endroit.aero.nom)}</span></h2><p class="vide">Chargez d'abord les NOTAM.</p>`;
+  else if (endroit) {
+    const ici = vus.filter(n => touche(n, endroit.p, endroit.tol)), tousB = '<button type="button" id="tous">Voir tous</button>', a = endroit.aero;
+    if (a) L.circleMarker(a.p, { pane: 'aeros', radius: 13, color: '#111', weight: 3, fill: false, interactive: false }).addTo(calqueSel);
+    h = (a ? blocTerrain(a.code, tousB) : '') + `<h2><span>${ici.length} NOTAM ${a ? 'ou zones tracés' : ''} à cet endroit${a ? ', selon vos filtres' : ''}</span>${a ? '' : tousB}</h2>` + (ici.map(fiche).join('') || '<p class="vide">Aucun NOTAM tracé ici avec ces filtres.</p>');
     const f = fixes.zones.filter(z => FIXES[z.t] && dansTranche(z) && dansPoly(endroit.p, z.p)).sort((a, b) => (lireNiveau(a.b)?.ft || 0) - (lireNiveau(b.b)?.ft || 0));
     if (fixes.zones.length) h += `<h2>${f.length} zone${f.length > 1 ? 's' : ''} permanente${f.length > 1 ? 's' : ''} ici</h2>` + f.map(z => `<p class="fin"><strong>${esc(z.n)}</strong> : ${esc(z.b)} à ${esc(z.h)}</p>`).join('');
   } else if (charge) {
@@ -822,9 +858,10 @@ $('effacer').onclick = () => { route = []; tracage = false; majRoute(); complete
 carte.on('click', e => {
   const p = [e.latlng.lat, e.latlng.lng];
   if (tracage) { route.push(p); majRoute(); return; }
-  if (!charge) return;
+  const aero = aeroTouche(carte.latLngToContainerPoint(e.latlng));
+  if (!charge && !aero) return;
   const bord = carte.containerPointToLatLng(carte.latLngToContainerPoint(e.latlng).add([10, 0]));
-  endroit = { p, tol: distNM(p, [bord.lat, bord.lng]) };
+  endroit = { p, tol: distNM(p, [bord.lat, bord.lng]), aero };
   afficher();
 });
 
@@ -1024,7 +1061,7 @@ function exporter() {
   const perm = publiees.map(p => ({ ...p, type: p.type === 'Q' ? 'D' : p.type, nom: p.type === 'Q' ? p.nom.replace(/^Q\b/, 'D') : p.nom }))
     .filter(p => FIXES[p.type] && ici({ env: enveloppe([{ type: 'poly', pts: p.pts }]) }))
     .map(p => ({ t: p.type, n: p.nom, b: p.bas, h: p.haut, p: p.pts.map(x => x.map(v => Math.round(v * 1e4) / 1e4)) }));
-  return JSON.stringify({ version: 1, ...dernier, supIds, fixes: { edition: editionZones, zones: perm }, total: notams.length, notams: notams.filter(ici).map(n => ({ ...n, formes: court(n.formes), env: court(n.env) })), dormants: dormants.filter(ici) });
+  return JSON.stringify({ version: 1, ...dernier, aeros: points.map(a => ({ ...a, p: a.p.map(v => Math.round(v * 1e5) / 1e5) })), supIds, fixes: { edition: editionZones, zones: perm }, total: notams.length, notams: notams.filter(ici).map(n => ({ ...n, formes: court(n.formes), env: court(n.env) })), dormants: dormants.filter(ici) });
 }
 async function lireJour() {
   const E = $('entete-tel');
@@ -1037,6 +1074,7 @@ async function lireJour() {
     if (!fixes.zones.length) $('note-fixes').textContent = 'Zones permanentes non chargées : utilisez la carte officielle.';
     dernier = d; notams = d.notams; dormants = d.dormants; charge = true; endroit = null;
     $('etat').innerHTML = d.messages.map(([c, t]) => `<p class="${c}">${esc(t)}</p>`).join('') + (d.complet ? '' : '<p class="erreur">Mise à jour incomplète : consultez SOFIA.</p>');
+    chargerPoints(d.aeros);
     verifierJour(); majRoute();
   } catch (err) { if (dernier) verifierJour(); else E.innerHTML = `<p style="color:#8c1111"><strong>Données non chargées</strong> (${esc(err.message)}). Vérifiez la connexion, puis rouvrez l'application.</p>`; }
 }
@@ -1071,6 +1109,7 @@ if (!LOCAL) {
 }
 majFormulaire(); majRoute();
 carte.fitBounds(cadre(), { animate: false });
+if (LOCAL) chargerPoints();
 if (!LOCAL) {
   $('form').hidden = true; $('etat').innerHTML = ''; $('entete-tel').hidden = false; $('entete-tel').innerHTML = '<p>Chargement…</p>';
   lireJour();
