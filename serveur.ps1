@@ -98,6 +98,94 @@ $Fichiers = @{
     '/donnees/jour.json' = 'donnees\jour.json', 'application/json; charset=utf-8'
 }
 
+# PDF du jour, sur ce PC seulement. La page depose ses donnees, Edge sans fenetre imprime pdf.html.
+# pdf.js et pdf.html ne sont pas publies : le PDF contient la carte OACI (licence IGN).
+$AvecPdf = (Test-Path (Join-Path $PSScriptRoot 'pdf.js')) -and (Test-Path (Join-Path $PSScriptRoot 'pdf.html'))
+$FichiersPdf = @{
+    '/pdf.js' = 'pdf.js', 'text/javascript; charset=utf-8'
+    '/pdf/page.html' = 'pdf.html', 'text/html; charset=utf-8'
+    '/pdf/index.html' = 'index.html', 'text/html; charset=utf-8'
+    '/pdf/sup.js' = 'sup.js', 'text/javascript; charset=utf-8'
+}
+$script:Pdf = @{ Etat = 'aucun'; Donnees = $null; Chemin = ''; Debut = (Get-Date); Fin = $null; Erreur = ''; Profil = '' }
+
+function Send-Json($ctx, [int]$status, $objet) {
+    Send-Reply $ctx $status 'application/json; charset=utf-8' ([Text.Encoding]::UTF8.GetBytes(($objet | ConvertTo-Json -Compress)))
+}
+
+function Start-Pdf($ctx) {
+    if ($script:Pdf.Etat -eq 'encours') { Update-Pdf }
+    if ($script:Pdf.Etat -eq 'encours') { Send-Failure $ctx 409 'un PDF est deja en cours de creation'; return }
+    $nom = [string]$ctx.Request.QueryString['nom']; $jour = [string]$ctx.Request.QueryString['jour']
+    if ($nom -notmatch '^[A-Za-z]{4,10}$' -or $jour -notmatch '^\d{4}-\d\d-\d\d$') { Send-Failure $ctx 400 'Demande invalide'; return }
+    $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $edge) { Send-Failure $ctx 500 'Microsoft Edge est introuvable'; return }
+    $dossier = Join-Path $PSScriptRoot 'PDF'
+    New-Item -ItemType Directory -Force $dossier | Out-Null
+    # Profils d'Edge laisses par les PDF precedents
+    Get-ChildItem ([IO.Path]::GetTempPath()) -Directory -Filter 'carte-notam-pdf-*' | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    $script:Pdf = @{
+        Etat = 'encours'; Donnees = (Read-AllBytes $ctx.Request.InputStream); Debut = (Get-Date); Fin = $null; Erreur = ''
+        Chemin = Join-Path $dossier ("Carte NOTAM $nom $jour " + (Get-Date).ToString("HH'h'mm'm'ss") + '.pdf')
+        Profil = Join-Path ([IO.Path]::GetTempPath()) ('carte-notam-pdf-' + [guid]::NewGuid().ToString('N'))
+    }
+    Start-Process $edge -ArgumentList "--headless=new --disable-gpu --no-first-run --user-data-dir=`"$($script:Pdf.Profil)`" --no-pdf-header-footer --virtual-time-budget=240000 --print-to-pdf=`"$($script:Pdf.Chemin)`" http://localhost:$Port/pdf/page.html"
+    Send-Json $ctx 202 @{ etat = 'encours' }
+}
+
+# Le PDF est pret quand la page a fini et qu'Edge a relache le fichier
+function Update-Pdf {
+    $p = $script:Pdf
+    if ($p.Etat -ne 'encours') { return }
+    $libre = $false
+    if (Test-Path -LiteralPath $p.Chemin) {
+        try { $h = [IO.File]::Open($p.Chemin, 'Open', 'Read', 'None'); $libre = $h.Length -gt 0; $h.Close() } catch { }
+    }
+    if ($p.Fin -and $p.Fin.erreur) { $p.Erreur = [string]$p.Fin.erreur }
+    elseif ($libre -and -not $p.Fin) { $p.Erreur = 'la page n''a pas eu le temps de se terminer' }
+    elseif (((Get-Date) - $p.Debut).TotalMinutes -gt 4) { $p.Erreur = 'delai depasse' }
+    elseif ($libre) { $p.Etat = 'pret'; $p.Donnees = $null; return }
+    else { return }
+    if ($libre) { Remove-Item -LiteralPath $p.Chemin -ErrorAction SilentlyContinue }
+    $p.Etat = 'erreur'; $p.Donnees = $null
+}
+
+# Traite les adresses du PDF ; renvoie $true si la demande est servie
+function Invoke-Pdf($ctx, [string]$path) {
+    $methode = $ctx.Request.HttpMethod
+    if ($methode -eq 'POST' -and ($path -eq '/api/pdf' -or $path -eq '/api/pdf/fin')) {
+        # Seule l'application elle-meme peut lancer un PDF, pas un autre site ouvert dans le navigateur
+        if ($ctx.Request.Headers['Origin'] -ne "http://localhost:$Port") { Send-Failure $ctx 403 'Refuse'; return $true }
+        if ($path -eq '/api/pdf') { Start-Pdf $ctx; return $true }
+        $script:Pdf.Fin = [Text.Encoding]::UTF8.GetString((Read-AllBytes $ctx.Request.InputStream)) | ConvertFrom-Json
+        Send-Json $ctx 200 @{ ok = $true }; return $true
+    }
+    if ('GET', 'HEAD' -notcontains $methode) { return $false }
+    if ($FichiersPdf.ContainsKey($path)) {
+        Send-Reply $ctx 200 $FichiersPdf[$path][1] ([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $FichiersPdf[$path][0]))); return $true
+    }
+    if ($path -eq '/' -or $path -eq '/index.html') {
+        $page = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'index.html'), [Text.Encoding]::UTF8).Replace('</body>', '<script src="pdf.js"></script></body>')
+        Send-Reply $ctx 200 'text/html; charset=utf-8' ([Text.Encoding]::UTF8.GetBytes($page)); return $true
+    }
+    if ($path -eq '/pdf/donnees/jour.json') {
+        if ($null -eq $script:Pdf.Donnees) { Send-Failure $ctx 404 'Introuvable' } else { Send-Reply $ctx 200 'application/json; charset=utf-8' $script:Pdf.Donnees }
+        return $true
+    }
+    if ($path -eq '/api/pdf/etat') {
+        Update-Pdf; $p = $script:Pdf
+        $r = @{ etat = $p.Etat; erreur = $p.Erreur; secondes = [int]((Get-Date) - $p.Debut).TotalSeconds }
+        if ($p.Etat -eq 'pret') { $r.chemin = $p.Chemin; $r.mo = [math]::Round((Get-Item -LiteralPath $p.Chemin).Length / 1MB, 1); $r.zones = $p.Fin.zones; $r.rates = $p.Fin.rates }
+        Send-Json $ctx 200 $r; return $true
+    }
+    if ($path -eq '/api/pdf/fichier') {
+        if ($script:Pdf.Etat -ne 'pret' -or -not (Test-Path -LiteralPath $script:Pdf.Chemin)) { Send-Failure $ctx 404 'Introuvable'; return $true }
+        $ctx.Response.Headers['Content-Disposition'] = 'inline; filename="' + [IO.Path]::GetFileName($script:Pdf.Chemin) + '"'
+        Send-Reply $ctx 200 'application/pdf' ([IO.File]::ReadAllBytes($script:Pdf.Chemin)); return $true
+    }
+    return $false
+}
+
 $listener = New-Object Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$Port/")
 try { $listener.Start() }
@@ -123,6 +211,7 @@ while ($listener.IsListening) {
             Send-Reply $ctx 200 'text/plain' ([Text.Encoding]::ASCII.GetBytes('ok'))
             continue
         }
+        if ($AvecPdf -and -not $Collecte -and (Invoke-Pdf $ctx $path)) { continue }
         if ('GET', 'HEAD' -notcontains $ctx.Request.HttpMethod) { Send-Failure $ctx 405 'Methode refusee'; continue }
 
         if ($Fichiers.ContainsKey($path)) {
@@ -141,7 +230,7 @@ while ($listener.IsListening) {
         if ($path -ne '/api/zones' -and $path -ne '/api/aerodromes') { Send-Failure $ctx 404 'Introuvable'; continue }
 
         $q = [Web.HttpUtility]::ParseQueryString($ctx.Request.Url.Query)
-        if ($q['debut'] -notmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d$' -or $q['duree'] -notmatch '^([01]\d|2[0-3])[0-5]\d$') {
+        if ($q['debut'] -notmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d$' -or $q['duree'] -notmatch '^(([0-8]\d|9[0-5])[0-5]\d|9600)$') { # SOFIA accepte 96 heures au plus
             Send-Failure $ctx 400 'Date ou duree invalide'; continue
         }
         $inv = [Globalization.CultureInfo]::InvariantCulture

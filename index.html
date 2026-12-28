@@ -122,6 +122,18 @@ a.num { text-decoration:underline; text-underline-offset:3px; padding:6px 4px 6p
       <label id="aide-aeros"></label>
       <button class="principal" id="charger">Charger les NOTAM</button>
     </form>
+    <form id="form-vol" class="bloc" hidden>
+      <h2>Date et heure du vol</h2>
+      <div class="rang" style="grid-template-columns:1.5fr 1fr 1fr">
+        <div><label for="vol-jour">Jour</label><input type="date" id="vol-jour" required></div>
+        <div><label for="vol-de">De</label><input type="time" id="vol-de" value="08:00" required></div>
+        <div><label for="vol-a">À</label><input type="time" id="vol-a" value="19:00" required></div>
+      </div>
+      <p id="vol-aide" style="margin:0 0 8px;font-size:12px;color:var(--soft)"></p>
+      <p id="vol-erreur" class="erreur" role="alert" hidden></p>
+      <button class="principal" id="vol-ok">Afficher cette période</button>
+      <button type="button" id="vol-auto" style="width:100%;margin-top:8px" hidden>Revenir à la journée, 08h à 19h</button>
+    </form>
     <div id="filtres">
       <div class="bloc" id="bloc-vue" hidden><label for="vue">Zone affichée</label><select id="vue"><option value="france">France métropolitaine</option><option value="secteur">Mon secteur (sud-ouest)</option></select></div>
       <div class="bloc"><h2>Impact pour un vol à vue à 500 ft sol</h2><div id="cats"></div></div>
@@ -473,7 +485,7 @@ async function chargerSups(jour, avance) {
           try { t = await texteSup(s.id); break; } catch (e) { if (!pause) throw e; await new Promise(f => setTimeout(f, pause)); }
         }
         Object.assign(s, lireSup(t, jour, OUVRE - dec, FERME - dec), { lu: true, codes: [...new Set((s.titre + ' ' + (t.match(/AD\s*:[^\n]*/) || [''])[0]).match(/\bLF[A-Z]{2}\b/g) || [])] });
-        s.zones.forEach(z => { if (!z.formes.length && z.ref) { const p = zonesCitees(z.ref, publiees); z.formes = p.map(x => ({ type: 'poly', pts: x.pts })); } });
+        s.zones.forEach((z, k) => { z.cle = `${s.num}|${k}`; if (!z.formes.length && z.ref) { const p = zonesCitees(z.ref, publiees); z.formes = p.map(x => ({ type: 'poly', pts: x.pts })); } });
       } catch (e) { console.warn('SUP illisible', s.num, e); rates.push(s.num); }
       avance(++faits, l.length);
     }
@@ -482,21 +494,51 @@ async function chargerSups(jour, avance) {
 }
 const hLocale = (m, jour) => { const x = Math.max(0, Math.min(1440, m + decalageParis(jour))); return `${String(Math.floor(x / 60)).padStart(2, '0')}h${String(x % 60).padStart(2, '0')}`; };
 const ETATS = { actif: 'Actif dans la journée', possible: "Peut être activé dans la journée, sans NOTAM", notam: 'Activé par NOTAM', inconnu: 'Horaires non lus : à vérifier dans le document' };
-function heuresSup(z, jour) {
+function heuresSup(z, q) {
   if (!z.heures || !z.heures.length) return '';
-  const dec = decalageParis(jour);
-  if (z.heures.some(h => h[0] + dec <= OUVRE && h[1] + dec >= FERME)) return 'toute la journée';
-  return [...new Set(z.heures.map(h => `${hLocale(h[0], jour)} à ${hLocale(h[1], jour)}`))].join(', ') + ' (heure locale)';
+  const dec = decalageParis(q.jour), [o, f] = bornes(q);
+  if (z.heures.some(h => !h[2] && h[0] + dec <= o && h[1] + dec >= f)) return q.minutes ? 'toute la période' : 'toute la journée';
+  return [...new Set(z.heures.map(h => `${hLocale(h[0], q.jour)} à ${hLocale(h[1], q.jour)}${h[2] > 0 ? ' le lendemain' : h[2] < 0 ? ' la veille' : ''}`))].join(', ') + ' (heure locale)';
+}
+// Bornes en minutes locales : celles du vol si elles ont été choisies, sinon la journée
+const bornes = q => q.minutes || [OUVRE, FERME];
+// Recalcule l'état de chaque zone de SUP AIP pour une période. Les horaires des SUP sont en UTC :
+// une période locale peut donc toucher deux jours UTC, et on garde alors l'état le plus fort.
+function etatsSups(sups, q) {
+  const FORCE = { actif: 4, inconnu: 3, possible: 3, notam: 2, non: 1 }, [o, f] = bornes(q).map(m => m - decalageParis(q.jour));
+  const jours = [-1, 0, 1].map(j => [j, Math.max(0, o - j * 1440), Math.min(1440, f - j * 1440)]).filter(x => x[1] < x[2]);
+  for (const s of sups.filter(x => x.lu)) {
+    const vus = jours.map(([j, a, b]) => {
+      const jour = jourPlus(q.jour, j), ok = !s.periode || (jour >= s.periode.deb && jour <= s.periode.fin);
+      return { j, ok, hor: ok && lireHoraires('DATES ET HEURES\n' + s.horaires, jour, a, b) };
+    });
+    s.valable = vus.some(v => v.ok);
+    for (const z of s.zones) {
+      const l = vus.map(v => v.ok ? { ...v.hor.pour(z.nom), j: v.j } : { etat: 'non', heures: [], j: v.j });
+      z.etat = l.reduce((a, b) => FORCE[b.etat] > FORCE[a.etat] ? b : a).etat;
+      z.heures = l.filter(x => x.etat === z.etat).flatMap(x => (x.heures || []).map(h => x.j ? [h[0], h[1], x.j] : h));
+    }
+  }
+}
+// Zones de SUP activées par un NOTAM de la période : elles sont déjà tracées par lui
+function marquerActives(sups, l) {
+  const par = new Map(l.flatMap(n => (n.active || []).map(c => [c, n.num])));
+  sups.forEach(s => (s.zones || []).forEach(z => { z.parNotam = par.get(z.cle); }));
+}
+// NOTAM valable pendant la période. Fin permanente, estimée ou illisible : on le garde.
+function dansPeriode(n, q) {
+  const d = Date.parse(q.debut + 'Z'), f = d + (+q.duree.slice(0, 2) * 60 + +q.duree.slice(2)) * 60000;
+  return !(Date.parse(n.brut.startValidity) > f) && (!!n.brut.estimation || !(Date.parse(n.brut.endValidity) < d));
 }
 // Une zone de SUP AIP, présentée comme un NOTAM pour partager filtres, liste et carte
-function entreeSup(s, z, k, jour) {
+function entreeSup(s, z, k, q) {
   const niv = t => { const x = lireNiveau(t); return x ? Math.round(x.ft / 100) : null; };
   const formes = z.formes.map(f => ({ ...f, suppose: f.suppose || z.etat !== 'actif' || undefined })), env = enveloppe(formes);
   const brut = {
     id: `SUP${s.num}-${k}`, itemA: z.nom, itemE: s.titre, itemF: z.bas, itemG: z.haut, startValidity: s.periode ? s.periode.deb + 'T00:00' : '', endValidity: s.periode ? s.periode.fin + 'T23:59' : '',
     qLine: { code23: /^(TMA|CTR|CTA)/.test(z.nom) ? 'AT' : 'RT', code45: 'CA', traffic: 'IV', lower: niv(z.bas) || 0, upper: niv(z.haut) ?? 999 }
   };
-  return { id: brut.id, brut, formes, source: 'sup', general: false, env, vfr: true, num: 'SUP ' + s.num, texte: `${z.nom} : ${s.titre}`, sup: { id: s.id, etat: z.etat, heures: heuresSup(z, jour), horaires: s.horaires, exclusion: z.exclusion, flou: z.formes.some(f => f.suppose) } };
+  return { id: brut.id, brut, formes, source: 'sup', general: false, env, vfr: true, num: 'SUP ' + s.num, texte: `${z.nom} : ${s.titre}`, sup: { id: s.id, etat: z.etat, heures: heuresSup(z, q), horaires: s.horaires, exclusion: z.exclusion, flou: z.formes.some(f => f.suppose) } };
 }
 // Donne aux NOTAM le contour des SUP AIP et des zones publiées qu'ils citent
 function relier(l, sups) {
@@ -530,7 +572,7 @@ function relier(l, sups) {
     const env = enveloppe(f), q = coords(n.brut.coordinates || '')[0];
     // Garde-fou : la zone trouvée doit être proche de la position annoncée par le NOTAM
     if (q && n.brut.radius < RAYON_GENERAL && distNM(q.p, env.c) > Math.max(+n.brut.radius, env.r) * 1.5 + 6) continue;
-    if (n.brut.qLine.code45 !== 'CD') zs.forEach(z => { z.parNotam = n.num; });
+    if (n.brut.qLine.code45 !== 'CD') n.active = zs.map(z => z.cle);
     Object.assign(n, { formes: f, env, source: src, general: false });
   }
 }
@@ -582,7 +624,9 @@ function ajouterRtba(quand, zonesOk) {
   }
   const ici = actives.filter(n => !n.env || !z || z.dist(n.env.c) - n.env.r <= z.max);
   msg.push(ici.length ? ['alerte', `RTBA : ${ici.length} zone${ici.length > 1 ? 's actives' : ' active'} ici sur la période.`] : ['', `RTBA : aucune zone activée ici par NOTAM sur la période${actives.length ? ` (${actives.length} ailleurs en France)` : ''}.`]);
-  if (quand.jour > new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date())) msg.push(['alerte', 'RTBA : les activations paraissent en principe la veille vers 17h00. Rechargez ensuite.']);
+  if (!LOCAL) { // le téléphone ne peut pas recharger : on compare à l'heure de la mise à jour
+    if (dernier.genere < new Date(Date.parse(jourPlus(quand.jour, -1) + 'T17:00Z') - decalageParis(quand.jour) * 60000).toISOString()) msg.push(['alerte', `RTBA : les activations du ${quand.jour.split('-').reverse().join('/')} paraissent en principe la veille vers 17h00, donc après cette mise à jour. Vérifiez la page AZBA du SIA.`]);
+  } else if (quand.jour > new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date())) msg.push(['alerte', 'RTBA : les activations paraissent en principe la veille vers 17h00. Rechargez ensuite.']);
   return msg;
 }
 
@@ -943,15 +987,15 @@ async function demanderUneFois(url) {
 }
 // Zones de SUP à afficher, et celles qui ne le sont pas avec la raison
 let dormants = [];
-function trierSups(sups, jour) {
-  const vus = []; dormants = [];
+function trierSups(sups, q) {
+  const vus = [], h = m => hLocale(m - decalageParis(q.jour), q.jour).replace(/h00$/, 'h'), [o, f] = bornes(q); dormants = [];
   for (const s of sups.filter(x => x.lu && x.valable)) {
     const parRaison = {};
     s.zones.forEach((z, k) => {
       if (z.etat === 'notam' && z.parNotam) return; // déjà tracée par son NOTAM d'activation
       const env = z.formes.length ? enveloppe(z.formes) : null;
-      if (env && ['actif', 'possible', 'inconnu'].includes(z.etat)) { vus.push(entreeSup(s, z, k, jour)); return; }
-      const raison = z.etat === 'non' ? "pas d'activité prévue entre 08h et 19h" : z.etat === 'notam' ? "activable par NOTAM, aucun NOTAM d'activation trouvé" : 'contour non lu, à consulter';
+      if (env && ['actif', 'possible', 'inconnu'].includes(z.etat)) { vus.push(entreeSup(s, z, k, q)); return; }
+      const raison = z.etat === 'non' ? `pas d'activité prévue entre ${h(o)} et ${h(f % 1440 || 1440)}` : z.etat === 'notam' ? "activable par NOTAM, aucun NOTAM d'activation trouvé" : 'contour non lu, à consulter';
       (parRaison[raison] ||= { noms: [], formes: [] }).noms.push(z.nom); parRaison[raison].formes.push(...z.formes);
     });
     for (const [raison, x] of Object.entries(parRaison)) dormants.push({ num: s.num, id: s.id, nom: [...new Set(x.noms)].join(', '), raison, env: x.formes.length ? enveloppe(x.formes) : null });
@@ -996,7 +1040,11 @@ $('form').onsubmit = async e => {
     heureAuto();
   }
   if (!charge && $('periode').value === 'journee' && !jourChoisi) journeeAuto();
-  const quand = periode(), p = `debut=${quand.debut}&duree=${quand.duree}`;
+  const quand = periode();
+  // Pour le téléphone, on demande 96 heures d'un coup : la date et l'heure du vol s'y choisissent ensuite
+  const tot = dansTrenteMin();
+  let long = COLLECTE, p = long ? `debut=${tot}&duree=9600` : `debut=${quand.debut}&duree=${quand.duree}`;
+  suite = null;
 
   // Les anciens NOTAM sont retirés tout de suite : jamais de données périmées à l'écran
   ouvrirMenu(false); $('dates').innerHTML = '<p>Chargement des NOTAM…</p>';
@@ -1011,8 +1059,15 @@ $('form').onsubmit = async e => {
     if (r.snow && Object.keys(r.snow).length) snow = true;
     if (r.annonce !== r.notams.length) msg.push(['erreur', `${nom} : ${r.notams.length} NOTAM lus sur ${r.annonce} annoncés. Vérifiez sur SOFIA.`]);
   };
-  try { ajouter(await demander('api/zones?' + p), 'Zones'); zonesOk = true; }
-  catch (err) { cause = err.message; msg.push(['erreur', `NOTAM de zone non chargés : ${err.message}`]); }
+  try {
+    try { ajouter(await demander('api/zones?' + p), 'Zones'); }
+    catch (err) {
+      if (!long) throw err;
+      long = false; p = `debut=${quand.debut}&duree=${quand.duree}`; // à défaut, la journée seule
+      ajouter(await demander('api/zones?' + p), 'Zones');
+    }
+    zonesOk = true;
+  } catch (err) { cause = err.message; msg.push(['erreur', `NOTAM de zone non chargés : ${err.message}`]); }
   if (invalides.length) msg.push(['erreur', `Code non reconnu : ${invalides.join(', ')}. Utilisez le code OACI à 4 lettres.`]);
   let auto = [], terrainsLus = [];
   try { auto = (await aerosProches()).filter(c => !bons.includes(c)); }
@@ -1067,8 +1122,13 @@ $('form').onsubmit = async e => {
   } catch (err) { supOk = false; msg.push(['erreur', `SUP AIP non chargés : ${err.message}. Consultez-les sur le site du SIA.`]); }
   supIds = Object.fromEntries(sups.map(s => [s.num, s.id]));
   relier(notams, sups);
+  if (long) {
+    suite = { de: tot + ':00Z', a: new Date(Date.parse(tot + 'Z') + 96 * 3600000).toISOString(), zonesOk, interroges: [...interroges], notams, sups };
+    notams = notams.filter(n => dansPeriode(n, quand));
+  }
+  marquerActives(sups, notams);
   msg.push(...ajouterRtba(quand, zonesOk));
-  notams.push(...trierSups(sups, quand.jour));
+  notams.push(...trierSups(sups, quand));
   if (route.length < 2 && $('mode').value !== 'autour') carte.fitBounds(cadre(), { animate: false });
   if (route.length < 2 && $('mode').value === 'autour' && bons.length && +$('rayon').value > 0) {
     // Terrain absent de la base IGN : sa position est lue dans ses propres NOTAM
@@ -1106,6 +1166,8 @@ carte.on('moveend', lienOaci); lienOaci();
 
 /* ---------- Fichier du jour, pour le téléphone ---------- */
 let dernier = null, jourChoisi = false;
+let suite = null;             // de quoi afficher les trois jours suivants, pour le téléphone
+let perso = null;             // période choisie sur le téléphone ; jamais gardée d'une ouverture à l'autre
 $('mes-terrains').value = 'LFBG';
 try { $('mes-terrains').value = localStorage.getItem('terrains') ?? 'LFBG'; } catch {}
 $('form-terrains').onsubmit = e => {
@@ -1123,7 +1185,12 @@ function exporter() {
   const perm = publiees.map(p => ({ ...p, type: p.type === 'Q' ? 'D' : p.type, nom: p.type === 'Q' ? p.nom.replace(/^Q\b/, 'D') : p.nom }))
     .filter(p => FIXES[p.type] && ici({ env: enveloppe([{ type: 'poly', pts: p.pts }]) }))
     .map(p => ({ t: p.type, n: p.nom, b: p.bas, h: p.haut, p: p.pts.map(x => x.map(v => Math.round(v * 1e4) / 1e4)) }));
-  return JSON.stringify({ version: 1, ...dernier, aeros: points.map(a => ({ ...a, p: a.p.map(v => Math.round(v * 1e5) / 1e5) })), supIds, fixes: { edition: editionZones, zones: perm }, total: notams.length, notams: notams.filter(ici).map(n => ({ ...n, formes: court(n.formes), env: court(n.env) })), dormants: dormants.filter(ici) });
+  const deja = new Set(notams.map(n => n.id)), alleger = n => ({ ...n, formes: court(n.formes), env: court(n.env) });
+  const plus = suite && {
+    ...suite, notams: suite.notams.filter(n => !deja.has(n.id) && (/\bRTBA\b/i.test(n.brut.itemE) || ici(n))).map(alleger),
+    sups: suite.sups.filter(s => s.lu).map(s => ({ num: s.num, id: s.id, titre: s.titre, lu: true, codes: s.codes, periode: s.periode, horaires: s.horaires, zones: s.zones.map(z => ({ cle: z.cle, nom: z.nom, formes: court(z.formes), bas: z.bas, haut: z.haut, exclusion: z.exclusion })) }))
+  };
+  return JSON.stringify({ version: 1, ...dernier, suite: plus || undefined, aeros: points.map(a => ({ ...a, p: a.p.map(v => Math.round(v * 1e5) / 1e5) })), supIds, fixes: { edition: editionZones, zones: perm }, total: notams.length, notams: notams.filter(ici).map(n => ({ ...n, formes: court(n.formes), env: court(n.env) })), dormants: dormants.filter(ici) });
 }
 async function lireJour() {
   const E = $('dates');
@@ -1134,16 +1201,78 @@ async function lireJour() {
     if (dernier && dernier.genere === d.genere) { verifierJour(); return; }
     fixes = d.fixes || fixes; supIds = d.supIds || {}; $('bloc-fixes').hidden = false;
     if (!fixes.zones.length) $('note-fixes').textContent = 'Zones permanentes non chargées : utilisez la carte officielle.';
-    dernier = d; notams = d.notams; dormants = d.dormants; charge = true; endroit = null;
-    $('etat').innerHTML = '<p>Un NOTAM publié après la mise à jour n\'apparaît pas ici.</p>' + d.messages.map(([c, t]) => `<p class="${c}">${esc(t)}</p>`).join('') + (d.complet ? '' : '<p class="erreur">Mise à jour incomplète : consultez SOFIA.</p>');
+    dernier = d; charge = true;
     chargerPoints(d.aeros);
-    verifierJour(); majRoute();
+    preparerVol();
+    const q = perso && d.suite && periodeVol(); // une période déjà choisie est gardée si elle reste couverte
+    afficherPeriode(q && !q.erreur ? q : null);
   } catch (err) { if (dernier) verifierJour(); else E.innerHTML = `<p class="rouge"><strong class="rouge">Données non chargées</strong> (${esc(err.message)}). Vérifiez la connexion, puis rouvrez l'application.</p>`; }
 }
+// Téléphone : montre la journée préparée, ou la période choisie si q est donné
+function afficherPeriode(q) {
+  const d = dernier, x = d.suite;
+  let msg = d.messages;
+  perso = q; endroit = null;
+  if (!q) { notams = d.notams; dormants = d.dormants; }
+  else {
+    notams = [...d.notams.filter(n => !n.sup && !n.rtba), ...x.notams].filter(n => dansPeriode(n, q));
+    publiees = fixes.zones.map(z => ({ type: z.t, nom: z.n, bas: z.b, haut: z.h, pts: z.p }));
+    interroges = new Set(x.interroges);
+    etatsSups(x.sups, q); marquerActives(x.sups, notams);
+    msg = [...(q.coupe ? [['alerte', q.coupe]] : []), ...msg.filter(m => !/^RTBA/.test(m[1])), ...ajouterRtba(q, x.zonesOk)];
+    notams.push(...trierSups(x.sups, q));
+  }
+  $('etat').innerHTML = '<p>Un NOTAM publié après la mise à jour n\'apparaît pas ici.</p>' + msg.map(([c, t]) => `<p class="${c}">${esc(t)}</p>`).join('') + (d.complet ? '' : '<p class="erreur">Mise à jour incomplète : consultez SOFIA.</p>');
+  $('vol-auto').hidden = !q; $('vol-erreur').hidden = true;
+  if (!q) { $('vol-jour').value = d.jour; $('vol-de').value = '08:00'; $('vol-a').value = '19:00'; }
+  verifierJour(); majRoute();
+}
+const jourParis = t => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date(t));
+// Jours proposés : d'aujourd'hui au dernier jour entièrement couvert par le fichier
+function preparerVol() {
+  const x = dernier.suite;
+  $('form-vol').hidden = !x;
+  if (!x) return;
+  const max = jourPlus(jourParis(x.a), -1), fr = s => s.split('-').reverse().join('/');
+  $('vol-jour').min = jourParis(x.de); $('vol-jour').max = max;
+  $('vol-aide').textContent = `Heure locale, jusqu'au ${fr(max)}. Une heure de fin plus petite que celle de début compte pour le lendemain.`;
+}
+function periodeVol() {
+  const x = dernier.suite, j = $('vol-jour').value, m = i => { const [h, n] = $(i).value.split(':'); return h * 60 + +n; };
+  if (!j || !$('vol-de').value || !$('vol-a').value) return { erreur: 'Indiquez le jour et les deux heures.' };
+  if (j < $('vol-jour').min || j > $('vol-jour').max) return { erreur: `Choisissez un jour entre le ${$('vol-jour').min.split('-').reverse().join('/')} et le ${$('vol-jour').max.split('-').reverse().join('/')}.` };
+  const o = m('vol-de'), f = m('vol-a') > o ? m('vol-a') : m('vol-a') + 1440, dec = decalageParis(j), t = k => Date.parse(j + 'T00:00Z') + (k - dec) * 60000;
+  const d = Math.max(t(o), Date.parse(x.de)), fin = Math.min(t(f), Date.parse(x.a)), min = Math.round((fin - d) / 60000);
+  const loc = v => new Date(v).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }).replace(':', 'h');
+  if (min <= 0) return { erreur: `Les données commencent le ${jourParis(x.de).split('-').reverse().join('/')} à ${loc(Date.parse(x.de))} : choisissez une heure plus tardive.` };
+  return {
+    jour: j, minutes: [o, f], debut: new Date(d).toISOString().slice(0, 16), duree: String(Math.floor(min / 60)).padStart(2, '0') + String(min % 60).padStart(2, '0'), fin,
+    nom: `${j.split('-').reverse().join('/')} de ${loc(d)} à ${loc(fin)}${f > 1440 ? ' le lendemain' : ''}, heure locale`,
+    coupe: d > t(o) ? `Les données commencent à ${loc(d)} : un NOTAM terminé avant cette heure n'apparaît pas.` : ''
+  };
+}
+$('form-vol').onsubmit = e => {
+  e.preventDefault();
+  const q = periodeVol();
+  $('vol-erreur').hidden = !q.erreur; $('vol-erreur').textContent = q.erreur || '';
+  if (q.erreur) return;
+  afficherPeriode(q); ouvrirMenu(false);
+};
+$('vol-auto').onclick = () => { afficherPeriode(null); ouvrirMenu(false); };
 function verifierJour() {
+  if (perso) { verifierPerso(); return; }
   const auj = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date()), h = new Date(dernier.genere).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' });
   const perime = dernier.jour !== auj;
   $('dates').innerHTML = `<p><strong>${esc(dernier.nom)}</strong></p><p>Mis à jour le ${esc(h)}${dernier.complet ? '' : ', <strong class="rouge">incomplet</strong>'}</p>` + (perime ? `<p class="perime"><strong>${dernier.jour < auj ? 'Données périmées' : 'Données d\'un autre jour'}.</strong> Ne les utilisez pas pour voler aujourd'hui.</p>` : '');
+}
+
+// Période choisie : ce sont l'âge des données et l'heure du vol qui comptent
+function verifierPerso() {
+  const h = new Date(dernier.genere).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' });
+  const vieux = Date.now() - Date.parse(dernier.genere) > 24 * 3600000, passe = perso.fin < Date.now(), futur = perso.jour > jourParis(Date.now());
+  $('dates').innerHTML = `<p><strong>${esc(perso.nom)}</strong></p><p>Mis à jour le ${esc(h)}${dernier.complet ? '' : ', <strong class="rouge">incomplet</strong>'}</p>`
+    + (vieux ? '<p class="perime"><strong>Données périmées.</strong> Ne les utilisez pas pour voler.</p>' : passe ? '<p class="perime"><strong>Période passée.</strong> Choisissez une autre heure dans le menu.</p>' : '')
+    + (futur && !vieux ? '<p><strong>Vol à venir</strong> : d\'autres NOTAM peuvent paraître d\'ici là. Revérifiez le jour même.</p>' : '');
 }
 
 let heureChoisie = false;
