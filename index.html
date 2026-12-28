@@ -134,6 +134,8 @@ a.num { text-decoration:underline; text-underline-offset:3px; padding:6px 4px 6p
           <label class="case"><input type="checkbox" id="zonesSeules" checked> Zones seulement</label>
           <div><label for="solmin">Rien sous (ft sol)</label><input type="number" id="solmin" min="0" max="5000" value="330"></div>
         </div>
+        <label class="case" style="margin-top:9px"><input type="checkbox" id="trigger" checked> <span>NOTAM Trigger <span id="nb-trigger"></span></span></label>
+        <small style="display:block;margin-top:4px;color:var(--soft)">Ils annoncent un SUP AIP ou une mise à jour de l'AIP. Décochés, ils sont aussi masqués dans les listes des terrains.</small>
       </div>
       <div class="bloc"><h2>Sur la carte</h2>
         <label class="case"><input type="checkbox" id="voir-aeros" checked> Points des aérodromes, à toucher pour lire leurs NOTAM</label>
@@ -766,11 +768,17 @@ function reclasser() {
   }
   notams.forEach(n => { [n.cat, n.raison] = n.annonce ? [3, `annonce le SUP AIP ${n.annonce} ; ses zones sont affichées à part si elles peuvent être actives`] : impact(n.brut, Math.min(ici, reliefMax(n.env))); });
 }
+// NOTAM Trigger : code « TT » de la ligne Q, ou annoncé en tête du texte
+const estTrigger = n => !n.sup && !n.rtba && (n.brut.qLine.code45 === 'TT' || /^\s*(TRIGGER NOTAM|NOTAM TRIGGER)/i.test(n.brut.itemE));
+let trigCaches = [];
 function filtrer() {
   const cats = new Set([...document.querySelectorAll('[data-cat]:checked')].map(e => e.dataset.cat));
   const fl = $('flmax').value === '' ? 999 : +$('flmax').value, vfr = $('vfr').checked;
   const sol = +$('solmin').value || 0, seules = $('zonesSeules').checked, plancher = n => { const x = lireNiveau(n.brut.itemF); return x ? x.ft / 100 : n.brut.qLine.lower; };
-  const base = notams.filter(n => (!vfr || n.vfr) && (plancher(n) < fl || plancher(n) === 0) && !resteSous(n, sol) && (!seules || estZone(n)) && presRoute(n));
+  const tous = notams.filter(n => (!vfr || n.vfr) && (plancher(n) < fl || plancher(n) === 0) && !resteSous(n, sol) && (!seules || estZone(n)) && presRoute(n)), trig = tous.filter(estTrigger), voir = $('trigger').checked;
+  const base = voir ? tous : tous.filter(n => !estTrigger(n));
+  trigCaches = voir ? [] : trig.filter(n => cats.has(String(n.cat)));
+  $('nb-trigger').textContent = charge ? `(${trig.length})` : '';
   for (const k in CATS) $('nb-' + k).textContent = charge ? `(${base.filter(n => n.cat === +k).length})` : '';
   return base.filter(n => cats.has(String(n.cat))).sort((a, b) => a.cat - b.cat);
 }
@@ -816,13 +824,14 @@ const mesTerrains = () => [...new Set($('mes-terrains').value.toUpperCase().spli
 const FAMILLES = [[/^FA/, 'Aérodrome'], [/^M/, 'Pistes et voies'], [/^[ING]/, 'ILS et radionavigation'], [/^C/, 'Radar et radio'], [/^L/, 'Balisage'], [/^P/, 'Procédures'], [/^[SA]/, 'Contrôle et espace'], [/^F/, 'Services'], [/^[WR]/, 'Activités et zones'], [/^/, 'Autre']];
 function blocTerrain(c, bouton = '') {
     const verifies = dernier && dernier.terrains, a = points.find(x => x.code === c);
-    const l = notamsTerrain(c).map(n => {
+    const recus = notamsTerrain(c), gardes = $('trigger').checked ? recus : recus.filter(n => !estTrigger(n)), caches = recus.length - gardes.length;
+    const l = gardes.map(n => {
       const q = n.brut.qLine, f = FAMILLES.findIndex(x => x[0].test(q.code23));
       return { n, f, hs: /^(AS|AU|AW|LC)$/.test(q.code45) || /HORS SERVICE|INUTILISABLE|INDISPONIBLE|FERM[EÉ]|\bU\/S\b|UNSERVICEABLE|CLOSED/i.test(n.texte + ' ' + n.brut.itemE) };
     }).sort((a, b) => b.hs - a.hs || a.f - b.f);
     // Ne jamais laisser croire « rien à signaler » pour un terrain qui n'a pas été interrogé
     const lu = verifies && verifies.includes(c), doute = lu ? '' : `<p class="fin doute">${verifies ? 'Terrain non interrogé dans SOFIA' : 'Lecture complète de ce terrain non confirmée'} : consultez SOFIA.</p>`;
-    return `<h2><span>${c}${a && a.nom ? ', ' + esc(a.nom) : ''} : ${l.length} NOTAM</span>${bouton}</h2>${doute}${!l.length && lu ? '<p class="fin">Aucun NOTAM reçu pour ce terrain.</p>' : ''}` + l.map(({ n, f, hs }) => {
+    return `<h2><span>${c}${a && a.nom ? ', ' + esc(a.nom) : ''} : ${l.length} NOTAM</span>${bouton}</h2>${doute}${!recus.length && lu ? '<p class="fin">Aucun NOTAM reçu pour ce terrain.</p>' : ''}${caches ? `<p class="fin">${caches} NOTAM Trigger masqué${caches > 1 ? 's' : ''}, à recocher dans le menu.</p>` : ''}` + l.map(({ n, f, hs }) => {
       const b = n.brut;
       return `<details style="--c:${hs ? '#d0021b' : '#6b7480'}"><summary><span class="num">${esc(n.num)}</span> <span class="lieu">${FAMILLES[f][1]}${hs ? ', <strong class="rouge">fermé ou hors service</strong>' : ''}${n.vfr ? '' : ', IFR'}</span><span class="apercu">${esc(n.texte)}</span></summary>
       <div class="corps"><dl><dt>Du</dt><dd>${esc(dateFR(b.startValidity))}</dd><dt>Au</dt><dd>${esc(dateFR(b.endValidity))}${b.estimation ? ' (estimé)' : ''}</dd>${b.itemD ? `<dt>Horaires</dt><dd><strong>${esc(b.itemD)}</strong></dd>` : ''}${b.itemF || b.itemG ? `<dt>Vertical</dt><dd>${esc(b.itemF || '?')} à ${esc(b.itemG || '?')}</dd>` : ''}</dl><pre>${lierSups(esc(n.texte))}</pre>${n.texte !== b.itemE ? `<details style="--c:transparent"><summary>Texte anglais</summary><pre>${lierSups(esc(b.itemE))}</pre></details>` : ''}</div></details>`;
@@ -859,7 +868,9 @@ function afficher() {
     const loc = vus.filter(n => !n.general), gen = vus.filter(n => n.general);
     const z = zone(), masques = notams.filter(presRoute).length - vus.length;
     const ns = loc.filter(n => n.sup).length, dor = dormants.filter(x => !x.env || !z || z.dist(x.env.c) - x.env.r <= z.max);
-    h = `<h2>${loc.length - ns} NOTAM et ${ns} zone${ns > 1 ? 's' : ''} de SUP AIP ${z ? z.secteur ? z.ou : `à moins de ${z.max} NM ${esc(z.nom)}` : 'sur toute la France'}</h2>${loc.map(fiche).join('')}<h2>${gen.length} NOTAM régionaux, non tracés</h2>${gen.map(fiche).join('')}${masques ? `<p class="fin">${masques} NOTAM masqués par vos filtres.</p>` : ''}`
+    const tz = trigCaches.filter(n => /^R/.test(n.brut.qLine.code23) && !n.annonce).length;
+    const noteTrig = trigCaches.length ? `<p class="fin">${trigCaches.length} NOTAM Trigger masqué${trigCaches.length > 1 ? 's' : ''}${tz ? `, dont <strong>${tz} sur une zone réglementée dont le SUP AIP n'a pas pu être relié à la carte</strong>` : ''}. À recocher dans le menu.</p>` : '';
+    h = `<h2>${loc.length - ns} NOTAM et ${ns} zone${ns > 1 ? 's' : ''} de SUP AIP ${z ? z.secteur ? z.ou : `à moins de ${z.max} NM ${esc(z.nom)}` : 'sur toute la France'}</h2>${noteTrig}${loc.map(fiche).join('')}<h2>${gen.length} NOTAM régionaux, non tracés</h2>${gen.map(fiche).join('')}${masques ? `<p class="fin">${masques} NOTAM masqués par vos filtres.</p>` : ''}`
       + (dor.length ? `<h2>${dor.length} SUP AIP non affichés sur la carte</h2>` + dor.map(x => `<p class="fin"><a href="${SIA_PDF}${esc(x.id)}/" target="_blank" rel="noopener">SUP ${esc(x.num)}</a> ${esc(x.nom)} : ${esc(x.raison)}</p>`).join('') : '');
   }
   $('liste').innerHTML = h;
@@ -1082,7 +1093,9 @@ $('form').onsubmit = async e => {
 $('couloir').addEventListener('change', completer);
 $('rayon').addEventListener('input', majRoute);
 $('rayon').addEventListener('change', completer);
-['vfr', 'flmax', 'solmin', 'zonesSeules', 'couloir'].forEach(i => $(i).addEventListener('input', afficher));
+try { $('trigger').checked = localStorage.getItem('trigger') !== 'non'; } catch {}
+$('trigger').addEventListener('input', () => { try { localStorage.setItem('trigger', $('trigger').checked ? 'oui' : 'non'); } catch {} });
+['vfr', 'flmax', 'solmin', 'zonesSeules', 'trigger', 'couloir'].forEach(i => $(i).addEventListener('input', afficher));
 $('cats').addEventListener('change', afficher);
 $('bloc-fixes').addEventListener('change', afficher);
 let zoomLoin = null;
