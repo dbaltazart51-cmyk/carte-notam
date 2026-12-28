@@ -6,76 +6,99 @@
 <title>Carte NOTAM</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-192.png">
-<meta name="theme-color" content="#0b4f9e">
+<meta name="theme-color" content="#0f1d33">
 <meta name="apple-mobile-web-app-title" content="Carte NOTAM">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <style>
-:root { --ink:#14233b; --soft:#56647a; --line:#d5dbe4; --bg:#fff; --tint:#f1f4f8; --accent:#0b4f9e; --warn-bg:#fff3d6; --warn:#6b4700; }
+:root { color-scheme:dark; --ink:#edf2f9; --soft:#a9b8cc; --line:#2f4567; --bg:#162740; --tint:#1f3453; --champ:#0f1d33; --barre:#0f1d33; --bord:#54698a; --accent:#9ccbff; --bouton:#2f6fc4; --warn-bg:#4a3a12; --warn:#ffdf94; --err-bg:#54202a; --err:#ffb9bd; }
 * { box-sizing:border-box; }
 html,body { height:100%; margin:0; }
-body { display:flex; font:14px/1.45 "Segoe UI",system-ui,sans-serif; color:var(--ink); background:var(--bg); }
-#panneau { width:390px; flex:none; display:flex; flex-direction:column; border-right:1px solid var(--line); min-height:0; overflow:auto; }
-#carte { flex:1; min-width:0; background:#dfe6ee; }
-header { padding:14px 16px 12px; border-bottom:1px solid var(--line); }
-h1 { font-size:18px; margin:0 0 10px; }
+body { height:100dvh; overflow:hidden; display:grid; grid-template:auto minmax(0,1fr) / minmax(0,1fr) 400px; font:14px/1.45 "Segoe UI",system-ui,sans-serif; color:var(--ink); background:var(--bg); }
+#tete { grid-column:1 / -1; position:relative; z-index:1200; background:var(--barre); border-bottom:1px solid var(--line); }
+h1 { margin:0; font-size:inherit; }
+#menu { width:100%; display:flex; align-items:center; gap:12px; padding:12px 16px 4px; border:0; border-radius:0; background:none; font-size:21px; line-height:1.2; font-weight:700; text-align:left; }
+#menu:hover { background:none; color:var(--accent); } #menu:focus-visible { outline-offset:-3px; }
+#menu .mot { margin-left:auto; font-size:13px; font-weight:400; color:var(--soft); }
+#menu svg { width:18px; height:18px; flex:none; transition:transform .18s; } #menu[aria-expanded=true] svg { transform:rotate(180deg); }
+#dates { padding:0 16px 11px; font-size:13px; color:var(--soft); font-variant-numeric:tabular-nums; } #dates p { margin:0; } #dates strong { color:var(--ink); }
+#dates .perime { background:#b3131f; color:#fff; padding:8px 10px; border-radius:6px; margin-top:6px; } #dates .perime strong { color:#fff; }
+#tiroir { position:absolute; top:100%; left:0; width:min(440px,100%); max-height:calc(100dvh - 100% - 12px); overflow:auto; overscroll-behavior:contain; background:var(--bg); border:1px solid var(--line); border-top:0; border-radius:0 0 10px 10px; box-shadow:0 14px 34px rgba(4,10,22,.5); }
+#tiroir h2 { font-size:14px; margin:0 0 8px; }
+#tiroir .fermer { position:sticky; bottom:0; padding:10px 16px; background:var(--bg); border-top:1px solid var(--line); } #tiroir .fermer button { margin:0; }
+.bloc { padding:14px 16px; border-bottom:1px solid var(--line); }
+#carte { min-width:0; min-height:0; background:#dfe6ee; }
+#zone-carte { position:relative; min-width:0; min-height:0; display:grid; }
+#panneau { display:flex; flex-direction:column; border-left:1px solid var(--line); min-width:0; min-height:0; overflow:auto; }
 label { font-size:12px; color:var(--soft); display:block; }
-input[type=date],input[type=time],input[type=text],input[type=number],select { width:100%; font:inherit; color:var(--ink); padding:6px 8px; border:1px solid #aeb8c6; border-radius:4px; background:#fff; }
+input[type=date],input[type=time],input[type=text],input[type=number],select { width:100%; font:inherit; color:var(--ink); padding:7px 9px; border:1px solid var(--bord); border-radius:6px; background:var(--champ); }
+input[type=checkbox] { width:17px; height:17px; flex:none; margin:0; accent-color:var(--accent); }
+::placeholder { color:#8596ae; opacity:1; }
 .rang { display:grid; grid-template-columns:1.35fr 1fr 1fr; gap:8px; margin-bottom:8px; }
-button { font:inherit; padding:6px 11px; border:1px solid #aeb8c6; border-radius:4px; background:#fff; color:var(--ink); cursor:pointer; }
-button:hover { background:var(--tint); }
-button.principal { width:100%; margin-top:10px; padding:9px; background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
-button.principal:hover { background:#083d7b; }
+button { font:inherit; padding:7px 12px; border:1px solid var(--bord); border-radius:6px; background:var(--tint); color:var(--ink); cursor:pointer; }
+button:hover { background:#2a4469; }
+button.principal { width:100%; margin-top:10px; padding:10px; background:var(--bouton); border-color:var(--bouton); color:#fff; font-weight:600; }
+button.principal:hover { background:#2861b0; }
 button:disabled { opacity:.6; cursor:wait; }
-button.actif { background:var(--ink); color:#fff; }
+button.actif { background:var(--bouton); border-color:var(--bouton); color:#fff; }
 :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-#etat { padding:8px 16px; font-size:13px; border-bottom:1px solid var(--line); }
-#etat p { margin:0 0 4px; } #etat p:last-child { margin:0; }
-#etat .alerte { background:var(--warn-bg); color:var(--warn); padding:6px 8px; border-radius:4px; }
-#etat .erreur { background:#fde4e4; color:#8c1111; padding:6px 8px; border-radius:4px; }
-#filtres { padding:10px 16px; border-bottom:1px solid var(--line); }
-#cats { display:grid; gap:4px; margin-bottom:10px; }
-#cats label { align-items:flex-start; } #cats .puce,#cats input { margin-top:4px; } #cats small { display:block; color:var(--soft); font-size:12px; line-height:1.3; }
-#cats label,.case { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--ink); }
-.puce { width:11px; height:11px; border-radius:2px; flex:none; }
-.route { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:8px; font-size:13px; }
-.route input { width:62px; }
-.deux { display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:end; }
-#liste { flex:1 0 auto; }
-#liste h2 { font-size:13px; margin:0; padding:8px 16px; background:var(--tint); position:sticky; top:0; display:flex; justify-content:space-between; gap:8px; align-items:center; }
-#terrains { border-top:6px solid var(--line); padding-bottom:8px; }
-#terrains h2 { font-size:13px; margin:0; padding:8px 16px; background:var(--tint); }
+#etat { padding:10px 16px; font-size:13px; } #etat:empty { display:none; }
+#etat p { margin:0 0 6px; } #etat p:last-child { margin:0; }
+#etat .alerte { background:var(--warn-bg); color:var(--warn); padding:7px 10px; border-radius:6px; }
+#etat .erreur,.doute { background:var(--err-bg); color:var(--err); } #etat .erreur { padding:7px 10px; border-radius:6px; }
+.rouge { color:var(--err); }
+#vers-terrains { margin:0 16px 12px; }
+#cats { display:grid; gap:7px; }
+#cats label { align-items:flex-start; } #cats .puce { margin-top:4px; } #cats input { margin-top:1px; } #cats small { display:block; color:var(--soft); font-size:12px; line-height:1.3; }
+#cats label,.case { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--ink); }
+.puce { width:12px; height:12px; border-radius:3px; flex:none; box-shadow:0 0 0 1px rgba(255,255,255,.55); }
+.deux { display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:end; } .deux + .deux { margin-top:8px; }
+#barre-route { position:absolute; z-index:1000; top:10px; left:56px; right:10px; width:fit-content; display:flex; gap:7px; align-items:center; flex-wrap:wrap; padding:8px 10px; font-size:13px; background:var(--bg); border:1px solid var(--bord); border-radius:8px; }
+#barre-route input { width:62px; padding:5px 7px; }
+#liste { flex:1 0 auto; border-top:1px solid var(--line); }
+#liste h2,#terrains h2 { font-size:13px; margin:0; padding:9px 16px; background:var(--tint); }
+#liste h2 { position:sticky; top:0; z-index:1; display:flex; justify-content:space-between; gap:8px; align-items:center; }
+#liste h2 button { padding:2px 9px; font-size:12px; font-weight:400; background:var(--bg); white-space:nowrap; }
+#terrains { border-top:6px solid var(--barre); padding-bottom:8px; }
 #terrains .saisie { padding:12px 16px; } #terrains .saisie p { margin:6px 0 0; font-size:12px; color:var(--soft); }
-#liste h2 button { padding:1px 8px; font-size:12px; font-weight:400; }
-details { border-bottom:1px solid var(--line); border-left:5px solid var(--c); }
-summary { padding:8px 14px 8px 11px; cursor:pointer; list-style:none; }
+details { border-bottom:1px solid var(--line); border-left:6px solid var(--c); }
+summary { padding:9px 14px 9px 11px; cursor:pointer; list-style:none; }
 summary::-webkit-details-marker { display:none; }
-summary:hover,details[open] summary { background:var(--tint); }
+summary:hover,details[open] > summary { background:var(--tint); }
 .num { font-weight:600; font-variant-numeric:tabular-nums; } .lieu { color:var(--soft); }
 .apercu { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-size:13px; overflow-wrap:anywhere; }
 .corps { padding:4px 14px 12px 11px; font-size:13px; }
 .corps dl { display:grid; grid-template-columns:72px 1fr; gap:3px 8px; margin:6px 0; } .corps dt { color:var(--soft); } .corps dd { margin:0; overflow-wrap:anywhere; }
 pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12.5px/1.45 Consolas,monospace; margin:6px 0; }
-.vide { padding:16px; color:var(--soft); }
-footer { position:sticky; bottom:0; background:var(--bg); padding:8px 16px; font-size:12px; color:var(--soft); border-top:1px solid var(--line); }
-footer a { color:var(--accent); }
-.echelle { background:#fff; padding:6px 8px; border-radius:4px; border:1px solid #8b97a8; font:13px "Segoe UI",sans-serif; display:flex; gap:8px; align-items:center; font-variant-numeric:tabular-nums; }
-.echelle button { padding:3px 8px; }
-.corps a { color:var(--accent); }
-a.num { color:var(--accent); text-decoration:underline; text-underline-offset:3px; padding:6px 4px 6px 0; }
-.fin { padding:6px 16px; margin:0; font-size:13px; border-bottom:1px solid var(--line); }
-#entete-tel { font-size:13px; } #entete-tel p { margin:0 0 4px; }
+.vide { padding:16px; margin:0; color:var(--soft); }
+footer { padding:12px 16px; font-size:12px; color:var(--soft); background:var(--barre); }
+a { color:var(--accent); }
+.echelle { background:var(--bg); color:var(--ink); padding:6px 8px; border-radius:8px; border:1px solid var(--bord); font:13px "Segoe UI",system-ui,sans-serif; display:flex; gap:8px; align-items:center; font-variant-numeric:tabular-nums; }
+.echelle button { padding:4px 9px; }
+#carte .leaflet-bar { border:1px solid var(--bord); border-radius:8px; overflow:hidden; } #carte .leaflet-bar a { background:var(--bg); color:var(--ink); border-color:var(--line); } #carte .leaflet-bar a:hover { background:var(--tint); } #carte .leaflet-bar a.leaflet-disabled { color:#7588a3; }
+#carte .leaflet-control-layers { background-color:var(--bg); color:var(--ink); border:1px solid var(--bord); border-radius:8px; } #carte .leaflet-control-layers-toggle { background-color:#dbe5f2; border-radius:7px; } #carte .leaflet-control-layers label { color:var(--ink); font-size:13px; }
+#carte .leaflet-control-attribution { background:rgba(255,255,255,.85); color:#33415a; } #carte .leaflet-control-attribution a { color:#0b4f9e; }
+#carte .leaflet-control-scale-line { color:#14233b; }
+a.num { text-decoration:underline; text-underline-offset:3px; padding:6px 4px 6px 0; }
+.fin { padding:7px 16px; margin:0; font-size:13px; border-bottom:1px solid var(--line); }
 [hidden] { display:none !important; }
 .trace .leaflet-container,.trace.leaflet-container { cursor:crosshair; }
-@media (max-width:760px) { body { flex-direction:column-reverse; } #panneau { width:100%; height:58%; overflow:auto; border-right:0; } #carte { flex:1; } #liste { overflow:visible; flex:none; } footer { position:static; } #etat:empty { display:none; } }
+@media (max-width:760px) {
+  body { grid-template:auto minmax(0,56fr) minmax(0,44fr) / minmax(0,1fr); }
+  #panneau { border-left:0; border-top:1px solid var(--line); }
+  #tiroir { border-left:0; border-right:0; }
+  input[type=date],input[type=time],input[type=text],input[type=number],select { font-size:16px; }
+}
+@media (prefers-reduced-motion:reduce) { #menu svg { transition:none; } }
 </style>
 </head>
 <body>
-<section id="panneau">
-  <header>
-    <h1>Carte NOTAM</h1>
-    <div id="entete-tel" hidden></div>
-    <form id="form">
+<header id="tete">
+  <h1><button type="button" id="menu" aria-expanded="false" aria-controls="tiroir">Carte NOTAM<span class="mot">Menu</span><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5l5 5 5-5"/></svg></button></h1>
+  <div id="dates" aria-live="polite"><p>Aucun NOTAM chargé.</p></div>
+  <div id="tiroir" hidden>
+    <form id="form" class="bloc">
+      <h2>Charger les NOTAM</h2>
       <div class="rang" style="grid-template-columns:1fr">
         <div><label for="mode">Zone</label><select id="mode"><option value="france" selected>France métropolitaine</option><option value="secteur">Mon secteur, étendu de 30 NM</option><option value="autour">Autour d'un aérodrome</option></select></div>
       </div>
@@ -99,46 +122,55 @@ a.num { color:var(--accent); text-decoration:underline; text-underline-offset:3p
       <label id="aide-aeros"></label>
       <button class="principal" id="charger">Charger les NOTAM</button>
     </form>
-  </header>
-  <div id="etat" aria-live="polite"><p>Chargez les NOTAM et les SUP AIP de la journée.</p></div>
-  <div id="filtres">
-    <button type="button" id="vers-terrains" style="width:100%;margin-bottom:10px">NOTAM de mes terrains, en bas de page</button>
-    <label style="margin-bottom:4px">Impact pour un vol à vue à 500 ft sol</label>
-    <div id="cats"></div>
-    <div id="bloc-vue" hidden style="margin:6px 0"><label for="vue">Afficher</label><select id="vue"><option value="france">France métropolitaine</option><option value="secteur">Mon secteur (sud-ouest)</option></select></div>
-    <div class="deux">
-      <label class="case"><input type="checkbox" id="vfr" checked> VFR seulement</label>
-      <div><label for="flmax">Jusqu'au niveau (FL)</label><input type="number" id="flmax" min="1" max="999" value="250"></div>
+    <div id="filtres">
+      <div class="bloc" id="bloc-vue" hidden><label for="vue">Zone affichée</label><select id="vue"><option value="france">France métropolitaine</option><option value="secteur">Mon secteur (sud-ouest)</option></select></div>
+      <div class="bloc"><h2>Impact pour un vol à vue à 500 ft sol</h2><div id="cats"></div></div>
+      <div class="bloc"><h2>Filtres</h2>
+        <div class="deux">
+          <label class="case"><input type="checkbox" id="vfr" checked> VFR seulement</label>
+          <div><label for="flmax">Jusqu'au niveau (FL)</label><input type="number" id="flmax" min="1" max="999" value="250"></div>
+        </div>
+        <div class="deux">
+          <label class="case"><input type="checkbox" id="zonesSeules" checked> Zones seulement</label>
+          <div><label for="solmin">Rien sous (ft sol)</label><input type="number" id="solmin" min="0" max="5000" value="330"></div>
+        </div>
+      </div>
+      <div class="bloc"><h2>Sur la carte</h2>
+        <label class="case"><input type="checkbox" id="voir-aeros" checked> Points des aérodromes, à toucher pour lire leurs NOTAM</label>
+        <small id="note-aeros" style="display:block;margin:4px 0 10px;color:var(--soft)">Bleu : au moins un NOTAM. Blanc : aucun. Gris : terrain non lu, consultez SOFIA. Seuls les terrains avec une piste revêtue et une LDA publiée d'au moins 1 000 m sont affichés (AIP du 24/12/2026, hors réductions par NOTAM).</small>
+        <div id="bloc-fixes" hidden style="margin-bottom:10px">
+          <label class="case"><input type="checkbox" data-fixe="rdp"> Tracer les zones permanentes R, D, P</label>
+          <label class="case" style="margin-top:7px"><input type="checkbox" data-fixe="ctl"> Tracer les CTR, TMA, RMZ, TMZ</label>
+          <small id="note-fixes" style="display:block;margin-top:4px;color:var(--soft)"></small>
+          <a id="lien-oaci" href="https://cartes.gouv.fr/explorer-les-cartes/" target="_blank" rel="noopener" style="display:inline-block;margin-top:8px">Ouvrir ici la carte OACI 1:500 000 officielle (IGN)</a>
+        </div>
+        <button type="button" id="ouvrir-route" style="width:100%">Tracer ma route</button>
+      </div>
     </div>
-    <div class="deux">
-      <label class="case"><input type="checkbox" id="zonesSeules" checked> Zones seulement</label>
-      <div><label for="solmin">Rien sous (ft sol)</label><input type="number" id="solmin" min="0" max="5000" value="330"></div>
-    </div>
-    <label class="case" style="margin-top:6px"><input type="checkbox" id="voir-aeros" checked> Points des aérodromes, à toucher pour lire leurs NOTAM</label>
-    <small id="note-aeros" style="display:block;color:var(--soft)">Bleu : au moins un NOTAM. Blanc : aucun. Gris : terrain non lu, consultez SOFIA. Seuls les terrains avec une piste revêtue et une LDA publiée d'au moins 1 000 m sont affichés (AIP du 24/12/2026, hors réductions par NOTAM).</small>
-    <div id="bloc-fixes" hidden style="margin:6px 0">
-      <label class="case"><input type="checkbox" data-fixe="rdp"> Tracer les zones permanentes R, D, P</label>
-      <label class="case"><input type="checkbox" data-fixe="ctl"> Tracer les CTR, TMA, RMZ, TMZ</label>
-      <small id="note-fixes" style="display:block;color:var(--soft)"></small>
-      <a id="lien-oaci" href="https://cartes.gouv.fr/explorer-les-cartes/" target="_blank" rel="noopener" style="display:inline-block;margin:6px 0;color:var(--accent)">Ouvrir ici la carte OACI 1:500 000 officielle (IGN)</a>
-    </div>
-    <div class="route">
-      <button type="button" id="tracer">Tracer ma route</button>
-      <button type="button" id="effacer" hidden>Effacer</button>
-      <label for="couloir" style="display:inline">à moins de</label><input type="number" id="couloir" min="1" max="100" value="10"><span>NM</span>
-      <span id="longueur"></span>
-    </div>
+    <div class="fermer"><button type="button" class="principal" id="fermer">Voir la carte</button></div>
   </div>
+</header>
+<main id="zone-carte">
+  <div id="carte" aria-label="Carte des NOTAM"></div>
+  <div id="barre-route" hidden>
+    <button type="button" id="tracer">Tracer ma route</button>
+    <button type="button" id="effacer" hidden>Effacer</button>
+    <span style="display:flex;gap:6px;align-items:center;white-space:nowrap"><label for="couloir" style="display:inline">à moins de</label><input type="number" id="couloir" min="1" max="100" value="10"><span>NM</span></span>
+    <span id="longueur"></span>
+  </div>
+</main>
+<section id="panneau">
+  <div id="etat" aria-live="polite"><p>Chargez les NOTAM et les SUP AIP de la journée.</p></div>
+  <button type="button" id="vers-terrains">Aller aux NOTAM de mes terrains</button>
   <div id="liste"></div>
   <section id="terrains">
     <form class="saisie" id="form-terrains"><label for="mes-terrains">Mes terrains (codes OACI)</label>
       <div style="display:flex;gap:8px"><input type="text" id="mes-terrains" placeholder="LFBG LFBD LFBI" autocomplete="off" autocapitalize="characters" spellcheck="false"><button>Afficher</button></div>
-      <p>Tous leurs NOTAM de la journée, IFR compris, sans les filtres du haut. Seuls les obstacles manquent. Votre liste reste dans cet appareil.</p></form>
+      <p>Tous leurs NOTAM de la journée, IFR compris, sans les filtres du menu. Seuls les obstacles manquent. Votre liste reste dans cet appareil.</p></form>
     <div id="liste-terrains"></div>
   </section>
   <footer>Aide à la lecture, ne remplace pas le briefing officiel. Source : <a href="https://sofia-briefing.aviation-civile.gouv.fr/" target="_blank" rel="noopener">SOFIA-Briefing (DGAC/SIA)</a>. SUP AIP : <a href="https://www.sia.aviation-civile.gouv.fr/documents/supaip/aip/id/6" target="_blank" rel="noopener">SIA</a>, contours et horaires lus automatiquement. Zones publiées : <a href="https://github.com/kanapitsas/sia-vfr" target="_blank" rel="noopener">sia-vfr</a> (données SIA, Licence Ouverte). RTBA : activations lues dans les NOTAM, à vérifier sur la <a href="https://www.sia.aviation-civile.gouv.fr/schedules" target="_blank" rel="noopener">page AZBA du SIA</a>. Les obstacles ne sont pas affichés.</footer>
 </section>
-<main id="carte" aria-label="Carte des NOTAM"></main>
 
 <script src="sup.js"></script>
 <script>
@@ -158,6 +190,13 @@ const CATS = {
   4: ['Impact faible', '#0b5fc0', 'IFR, radionavigation'],
   5: ['Au-dessus de vous', '#6b7480', 'plancher à 5 000 ft ou plus (davantage en montagne)']
 };
+
+/* ---------- Menu déroulant ---------- */
+function ouvrirMenu(o) { $('tiroir').hidden = !o; $('menu').setAttribute('aria-expanded', o); }
+$('menu').onclick = () => ouvrirMenu($('tiroir').hidden);
+$('fermer').onclick = () => { ouvrirMenu(false); $('menu').focus({ preventScroll: true }); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('tiroir').hidden) $('fermer').click(); });
+document.addEventListener('pointerdown', e => { if (!$('tete').contains(e.target)) ouvrirMenu(false); });
 
 /* ---------- Géométrie ---------- */
 const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
@@ -571,6 +610,7 @@ const fonds = LOCAL ? {
 Object.values(fonds)[0].addTo(carte);
 if (LOCAL) L.control.layers(fonds).addTo(carte);
 L.control.scale({ imperial: false }).addTo(carte);
+new ResizeObserver(() => carte.invalidateSize({ animate: false })).observe($('carte')); // la hauteur de l'en-tête varie
 const calque = L.layerGroup().addTo(carte), calqueRoute = L.layerGroup().addTo(carte), calqueSel = L.layerGroup().addTo(carte);
 
 /* ---------- Zones permanentes, pour le téléphone qui n'a pas la carte OACI ---------- */
@@ -686,7 +726,7 @@ function aeroTouche(pt) {
 }
 async function chargerPoints(l) {
   try { points = (l && l.length ? l : (await aerodromes()).filter(a => distFrance(a.p) <= MARGE)).filter(a => PISTE_OK.has(a.code)); dessinerAeros(); }
-  catch (e) { console.warn(e); $('note-aeros').textContent = 'Position des aérodromes non chargée : utilisez « Mes terrains », en bas de page.'; }
+  catch (e) { console.warn(e); $('note-aeros').textContent = 'Position des aérodromes non chargée : utilisez « Mes terrains », sous la liste.'; }
 }
 $('voir-aeros').addEventListener('change', dessinerAeros);
 carte.on('zoomend', dessinerAeros);
@@ -781,10 +821,10 @@ function blocTerrain(c, bouton = '') {
       return { n, f, hs: /^(AS|AU|AW|LC)$/.test(q.code45) || /HORS SERVICE|INUTILISABLE|INDISPONIBLE|FERM[EÉ]|\bU\/S\b|UNSERVICEABLE|CLOSED/i.test(n.texte + ' ' + n.brut.itemE) };
     }).sort((a, b) => b.hs - a.hs || a.f - b.f);
     // Ne jamais laisser croire « rien à signaler » pour un terrain qui n'a pas été interrogé
-    const lu = verifies && verifies.includes(c), doute = lu ? '' : `<p class="fin" style="background:#fde4e4;color:#8c1111">${verifies ? 'Terrain non interrogé dans SOFIA' : 'Lecture complète de ce terrain non confirmée'} : consultez SOFIA.</p>`;
+    const lu = verifies && verifies.includes(c), doute = lu ? '' : `<p class="fin doute">${verifies ? 'Terrain non interrogé dans SOFIA' : 'Lecture complète de ce terrain non confirmée'} : consultez SOFIA.</p>`;
     return `<h2><span>${c}${a && a.nom ? ', ' + esc(a.nom) : ''} : ${l.length} NOTAM</span>${bouton}</h2>${doute}${!l.length && lu ? '<p class="fin">Aucun NOTAM reçu pour ce terrain.</p>' : ''}` + l.map(({ n, f, hs }) => {
       const b = n.brut;
-      return `<details style="--c:${hs ? '#d0021b' : '#6b7480'}"><summary><span class="num">${esc(n.num)}</span> <span class="lieu">${FAMILLES[f][1]}${hs ? ', <strong style="color:#b00016">fermé ou hors service</strong>' : ''}${n.vfr ? '' : ', IFR'}</span><span class="apercu">${esc(n.texte)}</span></summary>
+      return `<details style="--c:${hs ? '#d0021b' : '#6b7480'}"><summary><span class="num">${esc(n.num)}</span> <span class="lieu">${FAMILLES[f][1]}${hs ? ', <strong class="rouge">fermé ou hors service</strong>' : ''}${n.vfr ? '' : ', IFR'}</span><span class="apercu">${esc(n.texte)}</span></summary>
       <div class="corps"><dl><dt>Du</dt><dd>${esc(dateFR(b.startValidity))}</dd><dt>Au</dt><dd>${esc(dateFR(b.endValidity))}${b.estimation ? ' (estimé)' : ''}</dd>${b.itemD ? `<dt>Horaires</dt><dd><strong>${esc(b.itemD)}</strong></dd>` : ''}${b.itemF || b.itemG ? `<dt>Vertical</dt><dd>${esc(b.itemF || '?')} à ${esc(b.itemG || '?')}</dd>` : ''}</dl><pre>${lierSups(esc(n.texte))}</pre>${n.texte !== b.itemE ? `<details style="--c:transparent"><summary>Texte anglais</summary><pre>${lierSups(esc(b.itemE))}</pre></details>` : ''}</div></details>`;
     }).join('');
 }
@@ -853,13 +893,15 @@ function majRoute() {
   let d = 0; for (let i = 1; i < route.length; i++) d += distNM(route[i - 1], route[i]);
   $('longueur').textContent = tracage && route.length < 2 ? 'Cliquez les points sur la carte.' : route.length > 1 ? `${Math.round(d)} NM` : '';
   $('effacer').hidden = !route.length;
-  $('tracer').textContent = tracage ? 'Terminer' : 'Tracer ma route';
+  $('tracer').textContent = tracage ? 'Terminer' : 'Nouvelle route';
+  $('barre-route').hidden = !tracage && !route.length;
   $('tracer').classList.toggle('actif', tracage);
   $('carte').classList.toggle('trace', tracage);
   afficher();
 }
 $('tracer').onclick = () => { tracage = !tracage; if (tracage) { route = []; endroit = null; } majRoute(); completer(); };
 $('effacer').onclick = () => { route = []; tracage = false; majRoute(); completer(); };
+$('ouvrir-route').onclick = () => { ouvrirMenu(false); if (!tracage) $('tracer').click(); };
 carte.on('click', e => {
   const p = [e.latlng.lat, e.latlng.lng];
   if (tracage) { route.push(p); majRoute(); return; }
@@ -946,6 +988,7 @@ $('form').onsubmit = async e => {
   const quand = periode(), p = `debut=${quand.debut}&duree=${quand.duree}`;
 
   // Les anciens NOTAM sont retirés tout de suite : jamais de données périmées à l'écran
+  ouvrirMenu(false); $('dates').innerHTML = '<p>Chargement des NOTAM…</p>';
   notams = []; dormants = []; charge = false; endroit = null; saisis = bons; centres = []; interroges = new Set(bons); majRoute();
   $('charger').disabled = true; $('charger').textContent = 'Chargement…';
   $('etat').innerHTML = '<p>Interrogation de SOFIA-Briefing : une trentaine de secondes pour un secteur, 2 à 3 minutes pour toute la France.</p>';
@@ -1030,6 +1073,7 @@ $('form').onsubmit = async e => {
   const m = new Date().toISOString();
   $('etat').innerHTML = (charge ? `<p><strong>${tous.size} NOTAM reçus${zonesOk ? '' : ' (incomplet)'} et ${sups.filter(s => s.lu).length} SUP AIP lus${supOk ? '' : ' (incomplet)'}</strong>, pour le ${esc(quand.nom)}. Reçus le ${esc(dateFR(m))}.</p>` : '') + msg.map(([c, t]) => `<p class="${c}">${esc(t)}</p>`).join('');
   dernier = { jour: quand.jour, nom: quand.nom, genere: m, terrains: terrainsLus, complet: zonesOk && supOk && !echecs.length, messages: msg.filter(x => x[0] === 'erreur' || /SNOWTAM|^RTBA/.test(x[1])) };
+  if (charge) verifierJour(); else $('dates').innerHTML = '<p class="rouge"><strong class="rouge">NOTAM non chargés.</strong> Consultez SOFIA.</p>';
   $('charger').disabled = false; $('charger').textContent = 'Charger les NOTAM';
   occupe = false;
   majRoute();
@@ -1069,7 +1113,7 @@ function exporter() {
   return JSON.stringify({ version: 1, ...dernier, aeros: points.map(a => ({ ...a, p: a.p.map(v => Math.round(v * 1e5) / 1e5) })), supIds, fixes: { edition: editionZones, zones: perm }, total: notams.length, notams: notams.filter(ici).map(n => ({ ...n, formes: court(n.formes), env: court(n.env) })), dormants: dormants.filter(ici) });
 }
 async function lireJour() {
-  const E = $('entete-tel');
+  const E = $('dates');
   try {
     const r = await fetch('donnees/jour.json', { cache: 'no-store' });
     if (!r.ok) throw new Error('fichier du jour absent');
@@ -1078,15 +1122,15 @@ async function lireJour() {
     fixes = d.fixes || fixes; supIds = d.supIds || {}; $('bloc-fixes').hidden = false;
     if (!fixes.zones.length) $('note-fixes').textContent = 'Zones permanentes non chargées : utilisez la carte officielle.';
     dernier = d; notams = d.notams; dormants = d.dormants; charge = true; endroit = null;
-    $('etat').innerHTML = d.messages.map(([c, t]) => `<p class="${c}">${esc(t)}</p>`).join('') + (d.complet ? '' : '<p class="erreur">Mise à jour incomplète : consultez SOFIA.</p>');
+    $('etat').innerHTML = '<p>Un NOTAM publié après la mise à jour n\'apparaît pas ici.</p>' + d.messages.map(([c, t]) => `<p class="${c}">${esc(t)}</p>`).join('') + (d.complet ? '' : '<p class="erreur">Mise à jour incomplète : consultez SOFIA.</p>');
     chargerPoints(d.aeros);
     verifierJour(); majRoute();
-  } catch (err) { if (dernier) verifierJour(); else E.innerHTML = `<p style="color:#8c1111"><strong>Données non chargées</strong> (${esc(err.message)}). Vérifiez la connexion, puis rouvrez l'application.</p>`; }
+  } catch (err) { if (dernier) verifierJour(); else E.innerHTML = `<p class="rouge"><strong class="rouge">Données non chargées</strong> (${esc(err.message)}). Vérifiez la connexion, puis rouvrez l'application.</p>`; }
 }
 function verifierJour() {
   const auj = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date()), h = new Date(dernier.genere).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' });
   const perime = dernier.jour !== auj;
-  $('entete-tel').innerHTML = `<p><strong>NOTAM et SUP AIP du ${esc(dernier.nom)}</strong></p><p>Mis à jour le ${esc(h)}. Un NOTAM publié depuis n'apparaît pas.</p>` + (perime ? `<p style="background:#8c1111;color:#fff;padding:8px;border-radius:4px"><strong>${dernier.jour < auj ? 'Données périmées' : 'Données d\'un autre jour'}.</strong> Ne les utilisez pas pour voler aujourd'hui.</p>` : '');
+  $('dates').innerHTML = `<p><strong>${esc(dernier.nom)}</strong></p><p>Mis à jour le ${esc(h)}${dernier.complet ? '' : ', <strong class="rouge">incomplet</strong>'}</p>` + (perime ? `<p class="perime"><strong>${dernier.jour < auj ? 'Données périmées' : 'Données d\'un autre jour'}.</strong> Ne les utilisez pas pour voler aujourd'hui.</p>` : '');
 }
 
 let heureChoisie = false;
@@ -1116,7 +1160,7 @@ majFormulaire(); majRoute();
 carte.fitBounds(cadre(), { animate: false });
 if (LOCAL) chargerPoints();
 if (!LOCAL) {
-  $('form').hidden = true; $('etat').innerHTML = ''; $('entete-tel').hidden = false; $('entete-tel').innerHTML = '<p>Chargement…</p>';
+  $('form').hidden = true; $('etat').innerHTML = ''; $('dates').innerHTML = '<p>Chargement…</p>';
   lireJour();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) lireJour(); });
   setInterval(lireJour, 10 * 60000);
@@ -1131,6 +1175,7 @@ if (!LOCAL) {
     document.title = 'FINI';
   }, 500);
 } else if (new URLSearchParams(location.search).has('auto')) $('form').requestSubmit(); // ouvert depuis l'icône du bureau
+else ouvrirMenu(true);
 </script>
 </body>
 </html>
