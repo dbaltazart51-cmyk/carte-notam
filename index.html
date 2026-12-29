@@ -190,7 +190,7 @@ a.num { text-decoration:underline; text-underline-offset:3px; padding:6px 4px 6p
       <p>Tous leurs NOTAM de la journée, IFR compris, sans les filtres du menu. Seuls les obstacles manquent. Votre liste reste dans cet appareil.</p></form>
     <div id="liste-terrains"></div>
   </section>
-  <footer>Aide à la lecture, ne remplace pas le briefing officiel. Source : <a href="https://sofia-briefing.aviation-civile.gouv.fr/" target="_blank" rel="noopener">SOFIA-Briefing (DGAC/SIA)</a>. SUP AIP : <a href="https://www.sia.aviation-civile.gouv.fr/documents/supaip/aip/id/6" target="_blank" rel="noopener">SIA</a>, contours et horaires lus automatiquement. Zones publiées : <a href="https://github.com/kanapitsas/sia-vfr" target="_blank" rel="noopener">sia-vfr</a> (données SIA, Licence Ouverte). RTBA : activations lues dans les NOTAM, à vérifier sur la <a href="https://www.sia.aviation-civile.gouv.fr/schedules" target="_blank" rel="noopener">page AZBA du SIA</a>. Les obstacles ne sont pas affichés.</footer>
+  <footer>Aide à la lecture, ne remplace pas le briefing officiel. Source : <a href="https://sofia-briefing.aviation-civile.gouv.fr/" target="_blank" rel="noopener">SOFIA-Briefing (DGAC/SIA)</a>. SUP AIP : <a href="https://www.sia.aviation-civile.gouv.fr/documents/supaip/aip/id/6" target="_blank" rel="noopener">SIA</a>, contours et horaires lus automatiquement. Zones publiées : <a href="https://github.com/kanapitsas/sia-vfr" target="_blank" rel="noopener">sia-vfr</a> (données SIA, Licence Ouverte). RTBA : activations lues dans les NOTAM, à vérifier sur la <a href="https://www.sia.aviation-civile.gouv.fr/schedules" target="_blank" rel="noopener">page AZBA du SIA</a>. Les obstacles ne sont pas affichés. Fond « Aéro 1:500 000 » : <a href="https://www.openflightmaps.org/" target="_blank" rel="noopener">open flightmaps association</a>, carte collaborative non certifiée, à ne pas utiliser comme source principale pour naviguer ; une erreur dessus se signale à <a href="mailto:info@openflightmaps.org">info@openflightmaps.org</a>.</footer>
 </section>
 
 <script src="sup.js"></script>
@@ -686,12 +686,20 @@ const satellite = () => L.layerGroup([
   L.tileLayer(wmts('wmts?', 'ORTHOIMAGERY.ORTHOPHOTOS', 'image/jpeg'), { maxZoom: 13, attribution: 'Photos aériennes © IGN' }),
   L.tileLayer(wmts('wmts?', 'GEOGRAPHICALNAMES.NAMES', 'image/png'), { minZoom: 6, maxZoom: 13 })
 ]);
+// Carte aéronautique OpenFlightMaps, posée sur le plan IGN. Sa licence permet une page publique, si la source est citée et si le lecteur peut signaler une erreur (pied de page).
+// « latest » suit le cycle AIRAC. Ne pas garder ces images hors ligne : elles périmeraient sans que rien ne le dise.
+const aero500 = () => L.layerGroup([
+  L.tileLayer(wmts('wmts?', 'GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'image/png'), { maxZoom: 13, opacity: 0.6, attribution: '© IGN' }),
+  L.tileLayer('https://nwy-tiles-api.prod.newaydata.com/tiles/{z}/{x}/{y}.png?path=latest/aero/latest', { tileSize: 512, zoomOffset: -1, minZoom: 7.5, maxZoom: 13, maxNativeZoom: 13, opacity: 0.7, attribution: '© <a href="https://www.openflightmaps.org/" target="_blank" rel="noopener">open flightmaps</a>' })
+]);
 const fonds = LOCAL ? {
   'OACI 1:500 000': L.tileLayer(wmts('private/wmts?apikey=ign_scan_ws&', 'GEOGRAPHICALGRIDSYSTEMS.MAPS.SCAN-OACI', 'image/jpeg'), { minNativeZoom: 6, maxNativeZoom: 11, minZoom: 5, maxZoom: 13, attribution: 'Carte OACI © IGN / SIA' }),
   'Plan IGN': L.tileLayer(wmts('wmts?', 'GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'image/png'), { maxZoom: 13, attribution: '© IGN' }),
+  'Aéro 1:500 000 (OpenFlightMaps)': aero500(),
   'Satellite': satellite()
 } : {
   'Plan IGN': L.tileLayer(wmts('wmts?', 'GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'image/png'), { maxZoom: 13, attribution: '© IGN' }),
+  'Aéro 1:500 000 (OpenFlightMaps)': aero500(),
   'Satellite': satellite()
 };
 let fond = Object.keys(fonds)[0];
