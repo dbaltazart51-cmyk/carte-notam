@@ -1,4 +1,4 @@
-# Choisit la mise a jour a faire : 08h00, 09h00, ou 16h00 et 18h00 pour le lendemain (RTBA parus vers 17h00). Heure de Paris, ete comme hiver.
+# Choisit la mise a jour a faire : 08h00, 12h00, ou 16h00 et 18h00 pour le lendemain (RTBA parus vers 17h00). Heure de Paris, ete comme hiver.
 # GitHub demarre souvent en retard : on le lance en avance, puis on attend l'heure exacte.
 param([string]$Page, [string]$Maintenant, [string]$DernierChargement, [switch]$Manuel, [switch]$SansAttendre)
 $ErrorActionPreference = 'Stop'
@@ -26,7 +26,7 @@ if (-not $DernierChargement -and $Page) {
 if ($DernierChargement) { $dernier = [datetime]::Parse($DernierChargement, $inv, $utc) }
 
 $local = [TimeZoneInfo]::ConvertTimeFromUtc($t, $paris)
-foreach ($h in 8, 9, 16, 18) {
+foreach ($h in 8, 12, 16, 18) {
     $cible = [TimeZoneInfo]::ConvertTimeToUtc([datetime]::SpecifyKind($local.Date.AddHours($h), 'Unspecified'), $paris)
     if ($dernier -ge $cible) { continue }                       # deja fait
     $attente = ($cible - $t).TotalSeconds
