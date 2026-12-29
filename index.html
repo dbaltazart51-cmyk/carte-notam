@@ -611,6 +611,8 @@ function lireRtba(n, quand) {
   }
   return { zones: out, sans, lu: parts.length > 0 };
 }
+// Les activations RTBA d'un jour paraissent la veille vers 17h00 : les données ont-elles été chargées avant ?
+const avantRtba = jour => dernier.genere < new Date(Date.parse(jourPlus(jour, -1) + 'T17:00Z') - decalageParis(jour) * 60000).toISOString();
 // Remplace les NOTAM RTBA par leurs zones et rend les messages à afficher
 function ajouterRtba(quand, zonesOk) {
   const msg = [], z = zone(), sources = notams.filter(n => /\bRTBA\b/.test(n.brut.itemE.toUpperCase()) && /^R/.test(n.brut.qLine.code23));
@@ -625,8 +627,8 @@ function ajouterRtba(quand, zonesOk) {
   const ici = actives.filter(n => !n.env || !z || z.dist(n.env.c) - n.env.r <= z.max);
   msg.push(ici.length ? ['alerte', `RTBA : ${ici.length} zone${ici.length > 1 ? 's actives' : ' active'} ici sur la période.`] : ['', `RTBA : aucune zone activée ici par NOTAM sur la période${actives.length ? ` (${actives.length} ailleurs en France)` : ''}.`]);
   if (!LOCAL) { // le téléphone ne peut pas recharger : on compare à l'heure de la mise à jour
-    if (dernier.genere < new Date(Date.parse(jourPlus(quand.jour, -1) + 'T17:00Z') - decalageParis(quand.jour) * 60000).toISOString()) msg.push(['alerte', `RTBA : les activations du ${quand.jour.split('-').reverse().join('/')} paraissent en principe la veille vers 17h00, donc après cette mise à jour. Vérifiez la page AZBA du SIA.`]);
-  } else if (quand.jour > new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date())) msg.push(['alerte', 'RTBA : les activations paraissent en principe la veille vers 17h00. Rechargez ensuite.']);
+    if (avantRtba(quand.jour)) msg.push(['alerte', `RTBA : les activations du ${quand.jour.split('-').reverse().join('/')} paraissent en principe la veille vers 17h00, donc après cette mise à jour. Vérifiez la page AZBA du SIA.`]);
+  } else if (quand.jour > new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date())) msg.push(['alerte', 'RTBA : les activations paraissent en principe la veille vers 17h00, donc après ce chargement. Vérifiez la page AZBA du SIA.']);
   return msg;
 }
 
@@ -1014,10 +1016,10 @@ function periode() {
   const loc = m => `${String(Math.floor(m / 60)).padStart(2, '0')}h${String(m % 60).padStart(2, '0')}`, dm = Math.round((d - t(0)) / 60000);
   return { jour, debut: new Date(d).toISOString().slice(0, 16), duree: String(Math.floor(min / 60)).padStart(2, '0') + String(min % 60).padStart(2, '0'), nom: `${jour.split('-').reverse().join('/')} de ${loc(dm)} à ${loc(Math.min(1439, dm + min))}, heure locale` };
 }
-// Jour proposé : aujourd'hui, ou demain quand la journée est presque finie
+// Jour proposé : aujourd'hui, ou demain quand la journée est presque finie (dès 16h00 pour le fichier du téléphone)
 function journeeAuto() {
   const p = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' }).format(new Date()), j = p.slice(0, 10);
-  $('journee').value = p.slice(11, 16) >= '18:00' ? jourPlus(j, 1) : j;
+  $('journee').value = p.slice(11, 16) >= (COLLECTE ? '16:00' : '18:00') ? jourPlus(j, 1) : j;
   $('journee').min = j;
 }
 function majFormulaire() {
@@ -1262,8 +1264,11 @@ $('vol-auto').onclick = () => { afficherPeriode(null); ouvrirMenu(false); };
 function verifierJour() {
   if (perso) { verifierPerso(); return; }
   const auj = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date()), h = new Date(dernier.genere).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' });
-  const perime = dernier.jour !== auj;
-  $('dates').innerHTML = `<p><strong>${esc(dernier.nom)}</strong></p><p>Mis à jour le ${esc(h)}${dernier.complet ? '' : ', <strong class="rouge">incomplet</strong>'}</p>` + (perime ? `<p class="perime"><strong>${dernier.jour < auj ? 'Données périmées' : 'Données d\'un autre jour'}.</strong> Ne les utilisez pas pour voler aujourd'hui.</p>` : '');
+  const rtba = avantRtba(dernier.jour) ? ' Les activations RTBA de cette journée n\'étaient pas encore publiées : vérifiez la page AZBA du SIA.' : '';
+  const avis = dernier.jour < auj ? '<strong>Données périmées.</strong> Ne les utilisez pas pour voler aujourd\'hui.'
+    : dernier.jour > auj ? `<strong>Journée à venir.</strong> Pour voler aujourd'hui, choisissez la date et l'heure dans le menu.${rtba}`
+    : jourParis(dernier.genere) < auj ? `<strong>Données chargées la veille.</strong> La mise à jour du matin n'est pas encore passée.${rtba}` : '';
+  $('dates').innerHTML = `<p><strong>${esc(dernier.nom)}</strong></p><p>Mis à jour le ${esc(h)}${dernier.complet ? '' : ', <strong class="rouge">incomplet</strong>'}</p>` + (avis ? `<p class="perime">${avis}</p>` : '');
 }
 
 // Période choisie : ce sont l'âge des données et l'heure du vol qui comptent
@@ -1275,6 +1280,7 @@ function verifierPerso() {
     + (futur && !vieux ? '<p><strong>Vol à venir</strong> : d\'autres NOTAM peuvent paraître d\'ici là. Revérifiez le jour même.</p>' : '');
 }
 
+const COLLECTE = LOCAL && new URLSearchParams(location.search).has('collecte');
 let heureChoisie = false;
 const dansTrenteMin = () => new Date(Date.now() + 30 * 60000).toISOString().slice(0, 16);
 const choix = () => `${$('jour').value}T${$('heure').value.slice(0, 5)}`;
@@ -1285,7 +1291,6 @@ heureAuto(); journeeAuto(); majFormulaire();
 $('journee').addEventListener('input', () => { jourChoisi = true; });
 $('periode').addEventListener('change', majFormulaire);
 $('mode').addEventListener('change', () => { try { localStorage.setItem('mode', $('mode').value); } catch {} majFormulaire(); majRoute(); completer(); });
-const COLLECTE = LOCAL && new URLSearchParams(location.search).has('collecte');
 if (!COLLECTE) try { $('aeros').value = localStorage.getItem('aeros') || ''; if (LOCAL && localStorage.getItem('mode')) $('mode').value = localStorage.getItem('mode'); } catch {}
 if (COLLECTE) $('mode').value = 'france';
 if (!LOCAL) {

@@ -1,4 +1,4 @@
-# Choisit la mise a jour a faire : 08h00 ou 09h00, heure de Paris, ete comme hiver.
+# Choisit la mise a jour a faire : 08h00, 09h00, ou 16h00 pour le lendemain. Heure de Paris, ete comme hiver.
 # GitHub demarre souvent en retard : on le lance en avance, puis on attend l'heure exacte.
 param([string]$Page, [string]$Maintenant, [string]$DernierChargement, [switch]$Manuel, [switch]$SansAttendre)
 $ErrorActionPreference = 'Stop'
@@ -26,12 +26,12 @@ if (-not $DernierChargement -and $Page) {
 if ($DernierChargement) { $dernier = [datetime]::Parse($DernierChargement, $inv, $utc) }
 
 $local = [TimeZoneInfo]::ConvertTimeFromUtc($t, $paris)
-foreach ($h in 8, 9) {
+foreach ($h in 8, 9, 16) {
     $cible = [TimeZoneInfo]::ConvertTimeToUtc([datetime]::SpecifyKind($local.Date.AddHours($h), 'Unspecified'), $paris)
     if ($dernier -ge $cible) { continue }                       # deja fait
     $attente = ($cible - $t).TotalSeconds
     if ($attente -gt 130 * 60) { break }                         # trop tot : le prochain demarrage s'en charge
-    if ($local.Hour -ge 12) { break }                           # la matinee est passee
+    if ($h -lt 12 -and $local.Hour -ge 12) { continue }         # la matinee est passee
     Write-Host ("Mise a jour de {0:00}h00, attente de {1} s." -f $h, [Math]::Max(0, [int]$attente))
     if ($attente -gt 0 -and -not $SansAttendre) { Start-Sleep -Seconds ([int][Math]::Ceiling($attente)) }
     Write-Choix 'oui' $cible

@@ -23,7 +23,7 @@ function Get-Defauts {
     $g = if ($t -match '"genere":"([^"]+)"') { [datetime]::Parse($Matches[1], $inv, $utc) } else { [datetime]::MinValue }
     $jour = if ($t -match '"jour":"(\d{4}-\d\d-\d\d)"') { $Matches[1] } else { '' }
     $local = [TimeZoneInfo]::ConvertTimeFromUtc($g, $paris)
-    $attendu = if ($local.Hour -ge 18) { $local.AddDays(1) } else { $local }
+    $attendu = if ($local.Hour -ge 16) { $local.AddDays(1) } else { $local }
     if ($g -lt $c) { $l += "donnees trop anciennes : $($local.ToString('dd/MM/yyyy HH:mm', $inv))" }
     if ($jour -ne $attendu.ToString('yyyy-MM-dd', $inv)) { $l += "mauvais jour : $jour" }
     if ($j.complet -ne $true) { $l += 'chargement incomplet' }
