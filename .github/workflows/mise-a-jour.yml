@@ -1,10 +1,10 @@
 name: Mise a jour
-# Mises a jour a 08h00 et 09h00 pour la journee, a 16h00 pour le lendemain, heure de Paris. Controle 5 minutes apres.
+# Mises a jour a 08h00 et 12h00 pour la journee, a 16h00 et 18h00 pour le lendemain, heure de Paris. Controle 5 minutes apres.
 # GitHub demarre souvent en retard : les departs sont donc prevus en avance (heures UTC, ete et hiver),
 # puis choisir.ps1 attend l'heure exacte. Un depart inutile s'arrete tout de suite.
 on:
   schedule:
-    - cron: '17,37 3-8,11-16 * * *'
+    - cron: '17,37 3-18 * * *'
   workflow_dispatch:
     inputs:
       notifier:
