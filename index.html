@@ -53,7 +53,7 @@ button.actif { background:var(--bouton); border-color:var(--bouton); color:#fff;
 #cats label,.case { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--ink); }
 .puce { width:12px; height:12px; border-radius:3px; flex:none; box-shadow:0 0 0 1px rgba(255,255,255,.55); }
 .deux { display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:end; } .deux + .deux { margin-top:8px; }
-#barre-route { position:absolute; z-index:1000; top:10px; left:56px; right:10px; width:fit-content; display:flex; gap:7px; align-items:center; flex-wrap:wrap; padding:8px 10px; font-size:13px; background:var(--bg); border:1px solid var(--bord); border-radius:8px; }
+#barre-route { position:absolute; z-index:1000; top:10px; left:56px; right:64px; width:fit-content; display:flex; gap:7px; align-items:center; flex-wrap:wrap; padding:8px 10px; font-size:13px; background:var(--bg); border:1px solid var(--bord); border-radius:8px; }
 #barre-route input { width:62px; padding:5px 7px; }
 #liste { flex:1 0 auto; border-top:1px solid var(--line); }
 #liste h2,#terrains h2 { font-size:13px; margin:0; padding:9px 16px; background:var(--tint); }
@@ -80,6 +80,8 @@ a { color:var(--accent); }
 #carte .leaflet-control-attribution { background:rgba(255,255,255,.85); color:#33415a; } #carte .leaflet-control-attribution a { color:#0b4f9e; }
 #carte .leaflet-control-scale-line { color:#14233b; }
 a.num { text-decoration:underline; text-underline-offset:3px; padding:6px 4px 6px 0; }
+.neuf { display:inline-block; padding:0 6px; border-radius:4px; background:#ffe08a; color:#2b2100; font-size:11.5px; font-weight:700; line-height:1.55; white-space:nowrap; }
+.fin button { padding:3px 10px; margin-left:6px; font-size:12.5px; }
 .fin { padding:7px 16px; margin:0; font-size:13px; border-bottom:1px solid var(--line); }
 [hidden] { display:none !important; }
 .trace .leaflet-container,.trace.leaflet-container { cursor:crosshair; }
@@ -136,7 +138,11 @@ a.num { text-decoration:underline; text-underline-offset:3px; padding:6px 4px 6p
     </form>
     <div id="filtres">
       <div class="bloc" id="bloc-vue" hidden><label for="vue">Zone affichée</label><select id="vue"><option value="france">France métropolitaine</option><option value="secteur">Mon secteur (sud-ouest)</option></select></div>
-      <div class="bloc"><h2>Impact pour un vol à vue à 500 ft sol</h2><div id="cats"></div></div>
+      <div class="bloc"><h2><label for="regime" style="font-size:14px;color:var(--ink)">Régime de vol</label></h2>
+        <select id="regime"><option value="camv" selected>CAM V, vol à vue à 500 ft sol</option><option value="cami">CAM I</option><option value="ifr">IFR</option></select>
+        <p id="regime-aide" style="margin:6px 0 0;font-size:12px;color:var(--soft)"></p>
+        <button type="button" id="regime-remettre" style="width:100%;margin-top:8px" hidden>Filtres modifiés : remettre ceux du régime</button></div>
+      <div class="bloc"><h2 id="titre-cats">Impact</h2><div id="cats"></div></div>
       <div class="bloc"><h2>Filtres</h2>
         <div class="deux">
           <label class="case"><input type="checkbox" id="vfr" checked> VFR seulement</label>
@@ -146,6 +152,7 @@ a.num { text-decoration:underline; text-underline-offset:3px; padding:6px 4px 6p
           <label class="case"><input type="checkbox" id="zonesSeules" checked> Zones seulement</label>
           <div><label for="solmin">Rien sous (ft sol)</label><input type="number" id="solmin" min="0" max="5000" value="330"></div>
         </div>
+        <label class="case" style="margin-top:9px"><input type="checkbox" id="neufs"> <span>Nouveautés seulement, sur 72 h <span id="nb-neufs"></span></span></label>
         <label class="case" style="margin-top:9px"><input type="checkbox" id="trigger" checked> <span>NOTAM Trigger <span id="nb-trigger"></span></span></label>
         <small style="display:block;margin-top:4px;color:var(--soft)">Ils annoncent un SUP AIP ou une mise à jour de l'AIP. Décochés, ils sont aussi masqués dans les listes des terrains.</small>
       </div>
@@ -196,6 +203,7 @@ const RAYON_GENERAL = 100; // NM : au-delà, le NOTAM concerne une région enti�
 
 // Impact pour un vol à vue à 500 ft sol, du plus fort au plus faible
 const VOL = 500; // ft sol
+const regime = () => $('regime').value;
 const AU_DESSUS = 5000; // ft : plancher à partir duquel une zone est « au-dessus de vous » (demande de l'utilisateur)
 const CATS = {
   1: ['Danger direct', '#d0021b', 'zones réglementées ou interdites, RTBA actif, tirs'],
@@ -387,6 +395,7 @@ function hauteurObstacle(t) {
 }
 // Renvoie [impact de 1 à 5, raison]. Dans le doute, l'impact est surestimé.
 function impact(n, relief) {
+  if (regime() !== 'camv') return impactInstruments(n);
   const q = n.qLine, c = q.code23, vfr = /V/.test(q.traffic);
   if (/^O[BL]/.test(c)) {
     const h = hauteurObstacle(n.itemE), eteint = c === 'OL' ? ', balisage en panne' : '';
@@ -409,6 +418,29 @@ function impact(n, relief) {
   if (!vfr) return [4, 'concerne les vols IFR'];
   if (/^(P|N|G|I|AN|AR|AA|AP|AX|C[^A])/.test(c)) return [4, 'procédures, radionavigation ou surveillance'];
   if (/^A/.test(c)) return [3, 'espace aérien ou horaires de contrôle'];
+  if (/^[FML]/.test(c)) return [3, 'aérodrome'];
+  return [3, 'service, fréquence ou information'];
+}
+// Vol aux instruments. En IFR, une zone qui reste sous ZONE_BASSE ne gêne qu'au départ et à l'arrivée ; en CAM I elle garde tout son poids.
+const ZONE_BASSE = 3000; // ft
+function impactInstruments(n) {
+  const q = n.qLine, c = q.code23, hs = /^(AS|AU|AW|LC|LS)$/.test(q.code45), haut = lireNiveau(n.itemG);
+  const basse = regime() === 'ifr' && haut && haut.ft < ZONE_BASSE, sous = `, plafond ${n.itemG} : surtout au départ et à l'arrivée`;
+  if (/^O[BL]/.test(c)) return [3, 'obstacle'];
+  if (/^R/.test(c)) return q.code45 === 'CD' ? [3, 'zone annoncée désactivée'] : basse ? [3, 'zone basse' + sous] : [1, 'zone réglementée, interdite ou dangereuse'];
+  if (/^W[MD]/.test(c)) return basse ? [3, 'tirs ou explosifs' + sous] : [1, 'tirs ou explosifs'];
+  if (/^W/.test(c)) return basse ? [3, 'activité aérienne' + sous] : [2, 'activité aérienne ou danger signalé'];
+  if (q.code45 === 'HX') return [2, 'concentration d\'oiseaux'];
+  if (q.traffic === 'V') return [4, 'concerne les vols VFR seulement'];
+  // Une piste en herbe seule en cause : sans effet aux instruments
+  if (c === 'MR' && q.code45 === 'LC' && /\bUNPAVED\b|\bGRASS\b/i.test(n.itemE) && (n.itemE.match(/\bRWY\b/gi) || []).length === 1) return [3, 'piste non revêtue fermée'];
+  if (/^(FA|MR)$/.test(c) && q.code45 === 'LC') return [1, c === 'FA' ? 'aérodrome fermé' : 'piste fermée'];
+  if (/^[ING]/.test(c)) return hs ? [2, 'ILS ou moyen de radionavigation hors service'] : [3, 'ILS ou radionavigation'];
+  if (/^P/.test(c)) return [2, 'procédure de départ, d\'arrivée ou d\'approche'];
+  if (/^M[^XPNK]/.test(c)) return [2, 'piste'];
+  if (/^L[^XY]/.test(c)) return hs ? [2, 'balisage de piste ou d\'approche hors service'] : [3, 'balisage'];
+  if (/^C/.test(c)) return hs ? [2, 'radio ou radar hors service'] : [3, 'radio ou surveillance'];
+  if (/^A/.test(c)) return [3, 'espace aérien, route ou horaires de contrôle'];
   if (/^[FML]/.test(c)) return [3, 'aérodrome'];
   return [3, 'service, fréquence ou information'];
 }
@@ -649,14 +681,25 @@ const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !new URLSe
 // La carte OACI reste sur le PC : une page publique demande une licence préalable de l'IGN.
 const ign = 'https://data.geopf.fr/';
 const wmts = (base, layer, format) => `${ign}${base}SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${layer}&STYLE=normal&TILEMATRIXSET=PM&FORMAT=${format}&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}`;
+// Photos aériennes de l'IGN, avec les noms de lieux par-dessus : libres d'usage, donc permises sur la page publique
+const satellite = () => L.layerGroup([
+  L.tileLayer(wmts('wmts?', 'ORTHOIMAGERY.ORTHOPHOTOS', 'image/jpeg'), { maxZoom: 13, attribution: 'Photos aériennes © IGN' }),
+  L.tileLayer(wmts('wmts?', 'GEOGRAPHICALNAMES.NAMES', 'image/png'), { minZoom: 6, maxZoom: 13 })
+]);
 const fonds = LOCAL ? {
   'OACI 1:500 000': L.tileLayer(wmts('private/wmts?apikey=ign_scan_ws&', 'GEOGRAPHICALGRIDSYSTEMS.MAPS.SCAN-OACI', 'image/jpeg'), { minNativeZoom: 6, maxNativeZoom: 11, minZoom: 5, maxZoom: 13, attribution: 'Carte OACI © IGN / SIA' }),
-  'Plan IGN': L.tileLayer(wmts('wmts?', 'GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'image/png'), { maxZoom: 13, attribution: '© IGN' })
+  'Plan IGN': L.tileLayer(wmts('wmts?', 'GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'image/png'), { maxZoom: 13, attribution: '© IGN' }),
+  'Satellite': satellite()
 } : {
-  'Plan IGN': L.tileLayer(wmts('wmts?', 'GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'image/png'), { maxZoom: 13, attribution: '© IGN' })
+  'Plan IGN': L.tileLayer(wmts('wmts?', 'GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'image/png'), { maxZoom: 13, attribution: '© IGN' }),
+  'Satellite': satellite()
 };
-Object.values(fonds)[0].addTo(carte);
-if (LOCAL) L.control.layers(fonds).addTo(carte);
+let fond = Object.keys(fonds)[0];
+try { const f = localStorage.getItem('fond'); if (fonds[f]) fond = f; } catch {}
+fonds[fond].addTo(carte);
+L.control.layers(fonds).addTo(carte);
+document.querySelector('.leaflet-control-layers-toggle').title = 'Changer le fond de carte';
+carte.on('baselayerchange', e => { try { localStorage.setItem('fond', e.name); } catch {} });
 L.control.scale({ imperial: false }).addTo(carte);
 new ResizeObserver(() => carte.invalidateSize({ animate: false })).observe($('carte')); // la hauteur de l'en-tête varie
 const calque = L.layerGroup().addTo(carte), calqueRoute = L.layerGroup().addTo(carte), calqueSel = L.layerGroup().addTo(carte);
@@ -713,6 +756,82 @@ let interroges = new Set();   // tous les codes demandés à SOFIA au dernier ch
 
 $('cats').innerHTML = Object.entries(CATS).map(([k, [nom, c, aide]]) =>
   `<label><input type="checkbox" data-cat="${k}" checked><span class="puce" style="background:${c}"></span><span><strong>${nom}</strong> <span id="nb-${k}"></span><small>${aide}</small></span></label>`).join('');
+
+/* ---------- Régime de vol ---------- */
+const REGIMES = {
+  camv: { nom: 'CAM V', titre: 'Impact pour un vol à vue à 500 ft sol', aide: 'Zones utiles au vol à vue, de 330 ft sol au FL250.', vfr: true, zonesSeules: true, flmax: '250', solmin: '330',
+    cats: { 1: CATS[1][2], 2: CATS[2][2], 3: CATS[3][2], 4: CATS[4][2] } },
+  cami: { nom: 'CAM I', titre: 'Impact pour un vol CAM I', aide: 'Tous les NOTAM jusqu\'au FL250, moyens radio et procédures compris. Les zones basses gardent leur importance.', vfr: false, zonesSeules: false, flmax: '250', solmin: '330' },
+  ifr: { nom: 'IFR', titre: 'Impact pour un vol IFR', aide: 'Tous les NOTAM jusqu\'au FL250, moyens radio et procédures compris. Les zones qui restent sous 3 000 ft passent en « À connaître ».', vfr: false, zonesSeules: false, flmax: '250', solmin: '330' }
+};
+REGIMES.cami.cats = REGIMES.ifr.cats = { 1: 'zones réglementées ou interdites, RTBA actif, tirs, piste ou aérodrome fermé', 2: 'ILS, moyens radio, radar ou balisage hors service, procédures, pistes, activités', 3: 'espaces, routes, voies de circulation, services', 4: 'VFR seulement' };
+function regimeModifie() { const r = REGIMES[regime()]; return ['vfr', 'zonesSeules'].some(k => $(k).checked !== r[k]) || ['flmax', 'solmin'].some(k => $(k).value !== r[k]) || !!document.querySelector('[data-cat]:not(:checked)'); }
+function majRegime() {
+  const r = REGIMES[regime()];
+  $('titre-cats').textContent = r.titre; $('regime-aide').textContent = r.aide;
+  document.querySelectorAll('[data-cat]').forEach(e => { const l = e.closest('label'), k = e.dataset.cat; l.hidden = k === '5' && regime() !== 'camv'; if (r.cats[k]) l.querySelector('small').textContent = r.cats[k]; });
+}
+function reglerRegime() {
+  const r = REGIMES[regime()];
+  for (const k of ['vfr', 'zonesSeules']) $(k).checked = r[k];
+  for (const k of ['flmax', 'solmin']) $(k).value = r[k];
+  document.querySelectorAll('[data-cat]').forEach(e => { e.checked = true; });
+}
+
+/* ---------- Nouveautés sur 72 h ---------- */
+// SOFIA ne donne pas la date de parution, mais ses identifiants suivent l'ordre de publication (vérifié sur 24 fichiers, du 24 au 29/12/2026).
+// À chaque mise à jour on note donc le plus grand identifiant vu : un NOTAM au-dessus de ce repère est paru après.
+const NEUF_H = 72;
+let histo = null;             // { reperes: [{ t, max }], disparus: [...] }, du plus ancien au plus récent
+const numId = id => +String(id).split('-')[0];
+const maxId = l => l.reduce((m, n) => n.sup ? m : Math.max(m, numId(n.id)), 0);
+const refNotam = b => b.referredNumber ? `${b.referredSeries}${String(b.referredNumber).padStart(4, '0')}/${String(b.referredYear).slice(-2)}` : '';
+let seuil = null;
+function calerSeuil() {
+  const r = (histo && histo.reperes) || [], t = dernier && new Date(Date.parse(dernier.genere) - NEUF_H * 3600000).toISOString();
+  seuil = r.length && t ? r.filter(x => x.t <= t).pop() || r[0] : null;
+  if (seuil && dernier && seuil.t >= dernier.genere) seuil = null; // aucun passé : on ne sait rien dire
+}
+const estNeuf = n => !!seuil && !n.sup && numId(n.id) > seuil.max;
+const heureParis = t => new Date(t).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(/[,]? /, ' à ');
+const badge = n => estNeuf(n) ? ` <span class="neuf">${n.brut.type === 'R' ? 'Modifié' : 'Nouveau'}</span>` : '';
+function parution(n) {
+  if (!estNeuf(n)) return '';
+  const id = numId(n.id), av = histo.reperes.filter(x => x.max < id).pop(), ap = histo.reperes.find(x => x.max >= id);
+  const ref = n.brut.type === 'R' && refNotam(n.brut);
+  return `<dt>Paru</dt><dd>entre le ${esc(heureParis(av.t))} et le ${esc(heureParis(ap ? ap.t : dernier.genere))}${ref ? `, remplace ${esc(ref)}` : ''}</dd>`;
+}
+// Compare le fichier précédent au nouveau : repères de parution et NOTAM disparus alors qu'ils étaient encore valables
+function histoire(avant, neuf) {
+  const h = avant.histo || { reperes: [{ t: avant.genere, max: maxId([...avant.notams, ...(avant.suite ? avant.suite.notams : [])]) }], disparus: [] };
+  if (!neuf.complet || !neuf.suite || avant.genere >= neuf.genere) return h;
+  const limite = h => new Date(Date.parse(neuf.genere) - h * 3600000).toISOString(), l = neuf.suite.notams, la = new Set(l.map(n => String(n.id)));
+  const par = new Map(l.filter(n => n.brut.type === 'R').map(n => [refNotam(n.brut), n.num])), perdus = new Map(h.disparus.map(x => [x.id, x]));
+  if (avant.suite && avant.complet) for (const n of [...avant.notams, ...avant.suite.notams]) {
+    if (n.sup || n.rtba || la.has(String(n.id)) || perdus.has(String(n.id))) continue;
+    if (!n.brut.estimation && Date.parse(n.brut.endValidity) <= Date.parse(neuf.genere) + 30 * 60000) continue; // simplement terminé
+    perdus.set(String(n.id), { id: String(n.id), num: n.num, lieu: n.brut.itemA, code: n.brut.sectionCode, env: n.env, texte: n.texte.replace(/\s+/g, ' ').slice(0, 220), t: neuf.genere });
+  }
+  const vieux = h.reperes.filter(x => x.t < limite(NEUF_H)).pop();
+  return {
+    reperes: [...(vieux ? [vieux] : []), ...h.reperes.filter(x => x.t >= limite(NEUF_H)), { t: neuf.genere, max: Math.max(maxId(l), ...h.reperes.map(x => x.max)) }],
+    disparus: [...perdus.values()].filter(x => x.t >= limite(NEUF_H) && !la.has(x.id)).map(x => ({ ...x, par: x.par || par.get(x.num) }))
+  };
+}
+const EN_LIGNE = 'https://dbaltazart51-cmyk.github.io/carte-notam/donnees/jour.json';
+// Le robot part du fichier précédent du dépôt ; le PC reprend les repères du site. Sans eux, la carte marche, sans badge.
+async function chargerHistoire(neuf) {
+  histo = null;
+  for (const u of COLLECTE ? ['donnees/jour.json', EN_LIGNE] : [EN_LIGNE]) try {
+    const r = await fetch(u + '?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) continue;
+    const avant = await r.json(); if (!avant.genere || !avant.notams) continue;
+    histo = COLLECTE ? histoire(avant, neuf) : avant.histo || null;
+    return;
+  } catch (e) { console.warn('Historique non lu', u, e); }
+}
+const disparuIci = x => { const z = zone(); return !x.env || !z || z.dist(x.env.c) - x.env.r <= z.max; };
+const ligneDisparu = x => `<p class="fin"><strong>${esc(x.num)}</strong> <span class="lieu">${esc(x.lieu)}</span>, ${x.par ? `remplacé par ${esc(x.par)}` : 'plus diffusé'}, constaté le ${esc(heureParis(x.t))}<br>${esc(x.texte)}</p>`;
+const blocDisparus = l => l.length ? `<details style="--c:#6b7480"><summary><strong>${l.length} NOTAM disparu${l.length > 1 ? 's' : ''} depuis 72 h</strong></summary><p class="fin">Remplacés, annulés, ou sans activité prévue dans les quatre jours. Vérifiez sur SOFIA avant de compter dessus.</p>${l.map(ligneDisparu).join('')}</details>` : '';
 
 const largeur = () => +$('couloir').value || 10;
 let centres = [];             // position des aérodromes saisis : [{ code, p }]
@@ -816,13 +935,15 @@ function reclasser() {
 }
 // NOTAM Trigger : code « TT » de la ligne Q, ou annoncé en tête du texte
 const estTrigger = n => !n.sup && !n.rtba && (n.brut.qLine.code45 === 'TT' || /^\s*(TRIGGER NOTAM|NOTAM TRIGGER)/i.test(n.brut.itemE));
-let trigCaches = [];
+let trigCaches = [], nbNeufs = 0;
 function filtrer() {
   const cats = new Set([...document.querySelectorAll('[data-cat]:checked')].map(e => e.dataset.cat));
   const fl = $('flmax').value === '' ? 999 : +$('flmax').value, vfr = $('vfr').checked;
   const sol = +$('solmin').value || 0, seules = $('zonesSeules').checked, plancher = n => { const x = lireNiveau(n.brut.itemF); return x ? x.ft / 100 : n.brut.qLine.lower; };
   const tous = notams.filter(n => (!vfr || n.vfr) && (plancher(n) < fl || plancher(n) === 0) && !resteSous(n, sol) && (!seules || estZone(n)) && presRoute(n)), trig = tous.filter(estTrigger), voir = $('trigger').checked;
-  const base = voir ? tous : tous.filter(n => !estTrigger(n));
+  const base0 = voir ? tous : tous.filter(n => !estTrigger(n)), neufs = base0.filter(estNeuf), base = $('neufs').checked ? neufs : base0;
+  nbNeufs = neufs.filter(n => cats.has(String(n.cat))).length;
+  $('nb-neufs').textContent = charge && seuil ? `(${nbNeufs})` : '';
   trigCaches = voir ? [] : trig.filter(n => cats.has(String(n.cat)));
   $('nb-trigger').textContent = charge ? `(${trig.length})` : '';
   for (const k in CATS) $('nb-' + k).textContent = charge ? `(${base.filter(n => n.cat === +k).length})` : '';
@@ -859,8 +980,8 @@ function fiche(n) {
     <p style="margin:6px 0">${esc(b.itemE)}</p><a href="${SIA_PDF}${esc(s.id)}/" target="_blank" rel="noopener">Ouvrir le SUP AIP officiel (PDF)</a><details style="--c:transparent"><summary>Horaires publiés (UTC)</summary><pre>${esc(s.horaires || 'non lus')}</pre></details></div></details>`;
   }
   const vert = b.itemF || b.itemG ? `${esc(b.itemF || '?')} à ${esc(b.itemG || '?')}` : `FL${fl3(q.lower)} à FL${fl3(q.upper)} (ligne Q)`;
-  return `<details data-id="${esc(n.id)}" style="--c:${CATS[n.cat][1]}"><summary><span class="num">${esc(n.num)}</span> <span class="lieu">${esc(b.itemA)}</span><span class="apercu">${n.rtba ? 'RTBA actif' + (n.rtba.heures ? ' de ' + esc(n.rtba.heures) + ' (heure locale)' : ', heures à lire dans le texte') : esc(n.texte)}</span></summary>
-  <div class="corps"><dl><dt>Impact</dt><dd><strong>${CATS[n.cat][0]}</strong> : ${lierSups(esc(n.raison))}</dd><dt>Du</dt><dd>${esc(dateFR(b.startValidity))}</dd><dt>Au</dt><dd>${esc(dateFR(b.endValidity))}${b.estimation ? ' (estimé)' : ''}</dd>
+  return `<details data-id="${esc(n.id)}" style="--c:${CATS[n.cat][1]}"><summary><span class="num">${esc(n.num)}</span> <span class="lieu">${esc(b.itemA)}</span>${badge(n)}<span class="apercu">${n.rtba ? 'RTBA actif' + (n.rtba.heures ? ' de ' + esc(n.rtba.heures) + ' (heure locale)' : ', heures à lire dans le texte') : esc(n.texte)}</span></summary>
+  <div class="corps"><dl><dt>Impact</dt><dd><strong>${CATS[n.cat][0]}</strong> : ${lierSups(esc(n.raison))}</dd>${parution(n)}<dt>Du</dt><dd>${esc(dateFR(b.startValidity))}</dd><dt>Au</dt><dd>${esc(dateFR(b.endValidity))}${b.estimation ? ' (estimé)' : ''}</dd>
   ${b.itemD ? `<dt>Horaires</dt><dd><strong>${esc(b.itemD)}</strong></dd>` : ''}<dt>Vertical</dt><dd>${vert}</dd><dt>Tracé</dt><dd>${n.general ? 'aucun : concerne une région entière' : TRACE[n.source]}</dd></dl>
   <pre>${lierSups(esc(n.rtba ? b.itemE : n.texte))}</pre>${!n.rtba && n.texte !== b.itemE ? `<details style="--c:transparent"><summary>Texte anglais</summary><pre>${lierSups(esc(b.itemE))}</pre></details>` : ''}
   <pre>Q) ${esc(q.fir)}/Q${esc(q.code23)}${esc(q.code45)}/${esc(q.traffic)}/${esc(q.purpose)}/${esc(q.scope)}/${fl3(q.lower)}/${fl3(q.upper)}/${esc(b.coordinates)}${fl3(b.radius)}</pre></div></details>`;
@@ -879,9 +1000,9 @@ function blocTerrain(c, bouton = '') {
     const lu = verifies && verifies.includes(c), doute = lu ? '' : `<p class="fin doute">${verifies ? 'Terrain non interrogé dans SOFIA' : 'Lecture complète de ce terrain non confirmée'} : consultez SOFIA.</p>`;
     return `<h2><span>${c}${a && a.nom ? ', ' + esc(a.nom) : ''} : ${l.length} NOTAM</span>${bouton}</h2>${doute}${!recus.length && lu ? '<p class="fin">Aucun NOTAM reçu pour ce terrain.</p>' : ''}${caches ? `<p class="fin">${caches} NOTAM Trigger masqué${caches > 1 ? 's' : ''}, à recocher dans le menu.</p>` : ''}` + l.map(({ n, f, hs }) => {
       const b = n.brut;
-      return `<details style="--c:${hs ? '#d0021b' : '#6b7480'}"><summary><span class="num">${esc(n.num)}</span> <span class="lieu">${FAMILLES[f][1]}${hs ? ', <strong class="rouge">fermé ou hors service</strong>' : ''}${n.vfr ? '' : ', IFR'}</span><span class="apercu">${esc(n.texte)}</span></summary>
-      <div class="corps"><dl><dt>Du</dt><dd>${esc(dateFR(b.startValidity))}</dd><dt>Au</dt><dd>${esc(dateFR(b.endValidity))}${b.estimation ? ' (estimé)' : ''}</dd>${b.itemD ? `<dt>Horaires</dt><dd><strong>${esc(b.itemD)}</strong></dd>` : ''}${b.itemF || b.itemG ? `<dt>Vertical</dt><dd>${esc(b.itemF || '?')} à ${esc(b.itemG || '?')}</dd>` : ''}</dl><pre>${lierSups(esc(n.texte))}</pre>${n.texte !== b.itemE ? `<details style="--c:transparent"><summary>Texte anglais</summary><pre>${lierSups(esc(b.itemE))}</pre></details>` : ''}</div></details>`;
-    }).join('');
+      return `<details style="--c:${hs ? '#d0021b' : '#6b7480'}"><summary><span class="num">${esc(n.num)}</span> <span class="lieu">${FAMILLES[f][1]}${hs ? ', <strong class="rouge">fermé ou hors service</strong>' : ''}${n.vfr ? '' : ', IFR'}</span>${badge(n)}<span class="apercu">${esc(n.texte)}</span></summary>
+      <div class="corps"><dl>${parution(n)}<dt>Du</dt><dd>${esc(dateFR(b.startValidity))}</dd><dt>Au</dt><dd>${esc(dateFR(b.endValidity))}${b.estimation ? ' (estimé)' : ''}</dd>${b.itemD ? `<dt>Horaires</dt><dd><strong>${esc(b.itemD)}</strong></dd>` : ''}${b.itemF || b.itemG ? `<dt>Vertical</dt><dd>${esc(b.itemF || '?')} à ${esc(b.itemG || '?')}</dd>` : ''}</dl><pre>${lierSups(esc(n.texte))}</pre>${n.texte !== b.itemE ? `<details style="--c:transparent"><summary>Texte anglais</summary><pre>${lierSups(esc(b.itemE))}</pre></details>` : ''}</div></details>`;
+    }).join('') + blocDisparus(seuil ? histo.disparus.filter(x => x.code === c || x.lieu.includes(c)) : []);
 }
 function afficherTerrains() {
   $('liste-terrains').innerHTML = !charge ? '<p class="vide">Les NOTAM de vos terrains s\'afficheront après le chargement.</p>' : mesTerrains().map(c =>
@@ -889,6 +1010,9 @@ function afficherTerrains() {
   ).join('') || '<p class="vide">Tapez vos codes ci-dessus, séparés par un espace.</p>';
 }
 function afficher() {
+  calerSeuil(); majRegime(); $('regime-remettre').hidden = !regimeModifie();
+  if (!seuil) $('neufs').checked = false;
+  $('neufs').disabled = !seuil;
   afficherTerrains(); dessinerAeros();
   reclasser();
   const vus = filtrer();
@@ -916,10 +1040,15 @@ function afficher() {
     const ns = loc.filter(n => n.sup).length, dor = dormants.filter(x => !x.env || !z || z.dist(x.env.c) - x.env.r <= z.max);
     const tz = trigCaches.filter(n => /^R/.test(n.brut.qLine.code23) && !n.annonce).length;
     const noteTrig = trigCaches.length ? `<p class="fin">${trigCaches.length} NOTAM Trigger masqué${trigCaches.length > 1 ? 's' : ''}${tz ? `, dont <strong>${tz} sur une zone réglementée dont le SUP AIP n'a pas pu être relié à la carte</strong>` : ''}. À recocher dans le menu.</p>` : '';
-    h = `<h2>${loc.length - ns} NOTAM et ${ns} zone${ns > 1 ? 's' : ''} de SUP AIP ${z ? z.secteur ? z.ou : `à moins de ${z.max} NM ${esc(z.nom)}` : 'sur toute la France'}</h2>${noteTrig}${loc.map(fiche).join('')}<h2>${gen.length} NOTAM régionaux, non tracés</h2>${gen.map(fiche).join('')}${masques ? `<p class="fin">${masques} NOTAM masqués par vos filtres.</p>` : ''}`
+    const seuls = $('neufs').checked, dispa = seuil ? histo.disparus.filter(disparuIci) : [], depuis = seuil && Date.parse(dernier.genere) - Date.parse(seuil.t) < NEUF_H * 3600000 ? `depuis le ${esc(heureParis(seuil.t))}` : 'sur 72 h';
+    const cachees = seuil ? notams.filter(n => estNeuf(n) && presRoute(n)).length - nbNeufs : 0, plus = cachees ? ` (${cachees} autre${cachees > 1 ? 's' : ''} masquée${cachees > 1 ? 's' : ''} par vos filtres)` : '';
+    const noteNeuf = !seuil ? '<p class="fin">Nouveautés non disponibles : historique non lu.</p>' : seuls ? `<p class="fin doute"><strong>Seules les nouveautés ${depuis} sont affichées</strong>${plus}.<button type="button" id="voir-neufs">Tout afficher</button></p>`
+      : nbNeufs ? `<p class="fin"><strong>${nbNeufs} nouveauté${nbNeufs > 1 ? 's' : ''}</strong> ${depuis}${plus}<button type="button" id="voir-neufs">Voir seulement elles</button></p>` : `<p class="fin">Aucune nouveauté ${depuis} avec ces filtres${plus}.</p>`;
+    h = `<h2>${loc.length - ns} NOTAM et ${ns} zone${ns > 1 ? 's' : ''} de SUP AIP ${z ? z.secteur ? z.ou : `à moins de ${z.max} NM ${esc(z.nom)}` : 'sur toute la France'}</h2>${noteNeuf}${blocDisparus(dispa)}${noteTrig}${loc.map(fiche).join('')}<h2>${gen.length} NOTAM régionaux, non tracés</h2>${gen.map(fiche).join('')}${masques ? `<p class="fin">${masques} NOTAM masqués par vos filtres.</p>` : ''}`
       + (dor.length ? `<h2>${dor.length} SUP AIP non affichés sur la carte</h2>` + dor.map(x => `<p class="fin"><a href="${SIA_PDF}${esc(x.id)}/" target="_blank" rel="noopener">SUP ${esc(x.num)}</a> ${esc(x.nom)} : ${esc(x.raison)}</p>`).join('') : '');
   }
   $('liste').innerHTML = h;
+  if ($('voir-neufs')) $('voir-neufs').onclick = () => { $('neufs').checked = !$('neufs').checked; afficher(); };
   if ($('tous')) $('tous').onclick = () => { endroit = null; afficher(); };
   if (endroit) $('liste').scrollIntoView(); else $('panneau').scrollTop = 0;
 }
@@ -1146,6 +1275,7 @@ $('form').onsubmit = async e => {
   const m = new Date().toISOString();
   $('etat').innerHTML = (charge ? `<p><strong>${tous.size} NOTAM reçus${zonesOk ? '' : ' (incomplet)'} et ${sups.filter(s => s.lu).length} SUP AIP lus${supOk ? '' : ' (incomplet)'}</strong>, pour le ${esc(quand.nom)}. Reçus le ${esc(dateFR(m))}.</p>` : '') + msg.map(([c, t]) => `<p class="${c}">${esc(t)}</p>`).join('');
   dernier = { jour: quand.jour, nom: quand.nom, genere: m, terrains: terrainsLus, complet: zonesOk && supOk && !echecs.length, messages: msg.filter(x => x[0] === 'erreur' || /SNOWTAM|^RTBA/.test(x[1])) };
+  if (charge) await chargerHistoire({ ...dernier, suite });
   if (charge) verifierJour(); else $('dates').innerHTML = '<p class="rouge"><strong class="rouge">NOTAM non chargés.</strong> Consultez SOFIA.</p>';
   $('charger').disabled = false; $('charger').textContent = 'Charger les NOTAM';
   occupe = false;
@@ -1157,7 +1287,11 @@ $('rayon').addEventListener('input', majRoute);
 $('rayon').addEventListener('change', completer);
 try { $('trigger').checked = localStorage.getItem('trigger') !== 'non'; } catch {}
 $('trigger').addEventListener('input', () => { try { localStorage.setItem('trigger', $('trigger').checked ? 'oui' : 'non'); } catch {} });
-['vfr', 'flmax', 'solmin', 'zonesSeules', 'trigger', 'couloir'].forEach(i => $(i).addEventListener('input', afficher));
+try { const r = localStorage.getItem('regime'); if (REGIMES[r]) $('regime').value = r; } catch {}
+reglerRegime(); majRegime();
+$('regime').addEventListener('change', () => { try { localStorage.setItem('regime', regime()); } catch {} reglerRegime(); afficher(); });
+$('regime-remettre').onclick = () => { reglerRegime(); afficher(); };
+['vfr', 'flmax', 'solmin', 'zonesSeules', 'neufs', 'trigger', 'couloir'].forEach(i => $(i).addEventListener('input', afficher));
 $('cats').addEventListener('change', afficher);
 $('bloc-fixes').addEventListener('change', afficher);
 let zoomLoin = null;
@@ -1192,7 +1326,7 @@ function exporter() {
     ...suite, notams: suite.notams.filter(n => !deja.has(n.id) && (/\bRTBA\b/i.test(n.brut.itemE) || ici(n))).map(alleger),
     sups: suite.sups.filter(s => s.lu).map(s => ({ num: s.num, id: s.id, titre: s.titre, lu: true, codes: s.codes, periode: s.periode, horaires: s.horaires, zones: s.zones.map(z => ({ cle: z.cle, nom: z.nom, formes: court(z.formes), bas: z.bas, haut: z.haut, exclusion: z.exclusion })) }))
   };
-  return JSON.stringify({ version: 1, ...dernier, suite: plus || undefined, aeros: points.map(a => ({ ...a, p: a.p.map(v => Math.round(v * 1e5) / 1e5) })), supIds, fixes: { edition: editionZones, zones: perm }, total: notams.length, notams: notams.filter(ici).map(n => ({ ...n, formes: court(n.formes), env: court(n.env) })), dormants: dormants.filter(ici) });
+  return JSON.stringify({ version: 1, ...dernier, histo: histo || undefined, suite: plus || undefined, aeros: points.map(a => ({ ...a, p: a.p.map(v => Math.round(v * 1e5) / 1e5) })), supIds, fixes: { edition: editionZones, zones: perm }, total: notams.length, notams: notams.filter(ici).map(n => ({ ...n, formes: court(n.formes), env: court(n.env) })), dormants: dormants.filter(ici) });
 }
 async function lireJour() {
   const E = $('dates');
@@ -1203,7 +1337,7 @@ async function lireJour() {
     if (dernier && dernier.genere === d.genere) { verifierJour(); return; }
     fixes = d.fixes || fixes; supIds = d.supIds || {}; $('bloc-fixes').hidden = false;
     if (!fixes.zones.length) $('note-fixes').textContent = 'Zones permanentes non chargées : utilisez la carte officielle.';
-    dernier = d; charge = true;
+    dernier = d; charge = true; histo = d.histo || null;
     chargerPoints(d.aeros);
     preparerVol();
     const q = perso && d.suite && periodeVol(); // une période déjà choisie est gardée si elle reste couverte
